@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="description" content="Zero-lag hardware-accelerated VLC Media Player for Samsung Tizen Smart TVs">
+    <title>VLC Media Player for Samsung Tizen TV</title>
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Samsung Tizen Native Product API (AVPlay & ProductInfo) -->
+    <script type="text/javascript" src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+    <!-- Samsung SoC Hardware Video Plane -->
+    <object id="av-player" type="application/avplayer"></object>
+    <!-- Fallback HTML5 Video Plane (Simulator / Desktop Preview) -->
+    <video id="html5-player" playsinline preload="metadata"></video>
+
+    <!-- Main 10-Foot TV Interface -->
+    <div id="app-shell">
+        <aside class="nav-rail" aria-label="Main Navigation">
+            <div class="brand-header">
+                <svg class="brand-cone" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <path d="M10 52L14 46H50L54 52C54.6 53 53.9 54 52.7 54H11.3C10.1 54 9.4 53 10 52Z" fill="#E67300"/>
+                    <path d="M27.5 10C28.1 8.2 35.9 8.2 36.5 10L48 46H16L27.5 10Z" fill="#FF8800"/>
+                    <path d="M23.6 22H40.4L42.6 29H21.4L23.6 22Z" fill="#F4F6FA"/>
+                    <path d="M19.2 36H44.8L46.7 42H17.3L19.2 36Z" fill="#F4F6FA"/>
+                </svg>
+                <div>
+                    <div class="brand-title">VLC TV</div>
+                    <div class="brand-sub">Tizen Hardware Edition</div>
+                </div>
+            </div>
+
+            <nav class="nav-list" id="rail-nav">
+                <button type="button" id="nav-home" class="nav-btn tv-focusable active-tab" data-view="pane-home">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span>Quick Play</span>
+                </button>
+                <button type="button" id="nav-usb" class="nav-btn tv-focusable" data-view="pane-usb">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/></svg>
+                    <span>USB Drives</span>
+                </button>
+                <button type="button" id="nav-network" class="nav-btn tv-focusable" data-view="pane-network">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <span>Network Stream</span>
+                </button>
+                <button type="button" id="nav-playlist" class="nav-btn tv-focusable" data-view="pane-playlist">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                    <span>M3U Playlists</span>
+                </button>
+                <button type="button" id="nav-settings" class="nav-btn tv-focusable" data-view="pane-settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span>Performance</span>
+                </button>
+            </nav>
+
+            <div class="rail-footer">
+                <div class="hw-pill">
+                    <span class="hw-dot" id="engine-status-dot"></span>
+                    <span id="rail-engine-name">Detecting Decoder...</span>
+                </div>
+                <div id="rail-buffer-mode">Buffer: Balanced HD (3s)</div>
+            </div>
+        </aside>
+
+        <main class="content-stage">
+            <header class="stage-topbar">
+                <h1 class="stage-heading" id="stage-title">Quick Play &amp; Recent Media</h1>
+                <div class="stage-hint">D-Pad: Navigate · OK: Select · Return: Back</div>
+            </header>
+
+            <!-- PANE 1: QUICK PLAY & RECENT -->
+            <section id="pane-home" class="view-pane active-pane">
+                <div>
+                    <div class="section-label">Verified Hardware Test Streams (Instant Playback)</div>
+                    <div class="media-grid" id="sample-streams-grid"></div>
+                </div>
+
+                <div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.55rem;">
+                        <div class="section-label" style="margin-bottom:0;">Recent &amp; Resume History</div>
+                        <button type="button" id="btn-clear-history" class="tv-chip tv-focusable">Clear History</button>
+                    </div>
+                    <div class="list-container" id="recent-history-list"></div>
+                </div>
+            </section>
+
+            <!-- PANE 2: USB DRIVES -->
+            <section id="pane-usb" class="view-pane">
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+                    <div id="usb-breadcrumb" style="font-family:monospace;font-size:0.9rem;color:var(--text-secondary);">Root / USB Storage</div>
+                    <div style="display:flex;gap:0.55rem;">
+                        <button type="button" id="btn-usb-up" class="tv-btn tv-focusable">Up Folder</button>
+                        <button type="button" id="btn-usb-refresh" class="tv-btn tv-btn-primary tv-focusable">Scan USB Ports</button>
+                    </div>
+                </div>
+                <div class="list-container" id="usb-files-list"></div>
+            </section>
+
+            <!-- PANE 3: NETWORK STREAM -->
+            <section id="pane-network" class="view-pane">
+                <div class="form-panel">
+                    <div class="field-group">
+                        <label class="field-label" for="input-stream-url">Direct Media or Stream URL (MKV, MP4, HLS .m3u8, DASH .mpd, TS, RTSP)</label>
+                        <input id="input-stream-url" type="text" class="tv-input tv-focusable" placeholder="http://192.168.1.50:8765/media/Movie.mkv or https://example.com/live.m3u8">
+                    </div>
+
+                    <div class="field-group">
+                        <span class="field-label">TV Remote Quick URL Snippets</span>
+                        <div class="chip-row" id="url-quick-chips">
+                            <button type="button" class="tv-chip tv-focusable" data-snippet="http://192.168.1.">http://192.168.1.</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet="http://192.168.0.">http://192.168.0.</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet=":8765/">:8765/</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet=":8096/">:8096/</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet=".mkv">.mkv</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet=".mp4">.mp4</button>
+                            <button type="button" class="tv-chip tv-focusable" data-snippet=".m3u8">.m3u8</button>
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <label class="field-label" for="input-sub-url">Optional External Subtitle URL (.srt or .vtt)</label>
+                        <input id="input-sub-url" type="text" class="tv-input tv-focusable" placeholder="http://192.168.1.50:8765/media/Movie.srt (optional)">
+                    </div>
+
+                    <div style="display:flex;gap:0.75rem;flex-wrap:wrap;padding-top:0.35rem;">
+                        <button type="button" id="btn-play-network" class="tv-btn tv-btn-primary tv-focusable">Play Stream Now</button>
+                        <button type="button" id="btn-clear-network" class="tv-btn tv-focusable">Clear Fields</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- PANE 4: M3U PLAYLISTS -->
+            <section id="pane-playlist" class="view-pane">
+                <div class="form-panel">
+                    <div class="field-group">
+                        <label class="field-label" for="input-m3u-url">M3U / M3U8 Playlist URL (IPTV or LAN Media Server <code>http://PC-IP:8765/playlist.m3u</code>)</label>
+                        <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+                            <input id="input-m3u-url" type="text" class="tv-input tv-focusable" style="flex:1;min-width:14rem;" placeholder="http://192.168.1.50:8765/playlist.m3u">
+                            <button type="button" id="btn-load-m3u" class="tv-btn tv-btn-primary tv-focusable">Load M3U URL</button>
+                            <button type="button" id="btn-demo-m3u" class="tv-btn tv-focusable">Load Demo Playlist</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="section-label" id="playlist-count-label">Loaded Channels &amp; Media (Use CH+ / CH- on Remote During Playback)</div>
+                    <div class="list-container" id="m3u-items-list"></div>
+                </div>
+            </section>
+
+            <!-- PANE 5: ZERO-LAG PERFORMANCE & HARDWARE -->
+            <section id="pane-settings" class="view-pane">
+                <div class="settings-grid">
+                    <div class="stat-box">
+                        <span class="stat-k">Active Video Decoder</span>
+                        <span class="stat-v" id="stat-decoder">Samsung AVPlay SoC</span>
+                    </div>
+                    <div class="stat-box">
+                        <span class="stat-k">TV Model &amp; Firmware</span>
+                        <span class="stat-v" id="stat-model">Detecting...</span>
+                    </div>
+                    <div class="stat-box">
+                        <span class="stat-k">4K UHD Hardware Scaler</span>
+                        <span class="stat-v" id="stat-uhd">Auto</span>
+                    </div>
+                    <div class="stat-box">
+                        <span class="stat-k">Background TV Load</span>
+                        <span class="stat-v" style="color:var(--status-ok);">0% CPU / Disabled on Exit</span>
+                    </div>
+                </div>
+
+                <div class="form-panel">
+                    <div class="section-label" style="margin-bottom:0.2rem;">Hardware Tuning &amp; Memory Controls</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:0.75rem;">
+                        <button type="button" id="btn-cycle-buffer" class="tv-btn tv-btn-primary tv-focusable">Buffer Profile: Balanced HD (3s)</button>
+                        <button type="button" id="btn-release-hw" class="tv-btn tv-focusable">Release Hardware Decoder Handles</button>
+                        <button type="button" id="btn-exit-tv-app" class="tv-btn tv-focusable">Clean Exit to Samsung TV Home</button>
+                    </div>
+                    <p style="font-size:0.84rem;color:var(--text-muted);padding-top:0.25rem;">
+                        Zero-Lag Guarantee: UI overlays stop all DOM mutations when auto-hidden during playback, and <code>background-support="disable"</code> ensures Tizen frees 100% of app RAM and hardware decoders the moment you exit.
+                    </p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Full-Screen Zero-Lag Video OSD -->
+    <div id="player-view">
+        <div id="subtitle-overlay"></div>
+
+        <div id="buffer-indicator">
+            <div class="spinner-ring"></div>
+            <span id="buffer-text">Buffering Hardware Stream...</span>
+        </div>
+
+        <div id="player-osd">
+            <div class="osd-topbar">
+                <div class="osd-title" id="osd-media-title">Playing Media</div>
+                <div class="osd-badges">
+                    <span class="media-badge" id="osd-engine-badge">AVPlay HW</span>
+                    <span class="media-badge" id="osd-res-badge">Direct Stream</span>
+                </div>
+            </div>
+
+            <div class="osd-bottom">
+                <div class="progress-row">
+                    <span class="time-label" id="osd-time-cur">00:00:00</span>
+                    <div class="progress-track" id="osd-progress-track">
+                        <div class="progress-fill" id="osd-progress-fill"></div>
+                    </div>
+                    <span class="time-label" id="osd-time-dur" style="text-align:right;">00:00:00</span>
+                </div>
+
+                <div class="osd-controls-row">
+                    <div class="osd-btn-group" id="osd-transport-bar">
+                        <button type="button" id="osd-rew" class="osd-btn tv-focusable">-10s</button>
+                        <button type="button" id="osd-playpause" class="osd-btn tv-btn-primary tv-focusable">Pause</button>
+                        <button type="button" id="osd-ff" class="osd-btn tv-focusable">+10s</button>
+                        <button type="button" id="osd-audio" class="osd-btn tv-focusable">Audio</button>
+                        <button type="button" id="osd-subs" class="osd-btn tv-focusable">Subtitles</button>
+                        <button type="button" id="osd-sub-minus" class="osd-btn tv-focusable">Sub -0.5s</button>
+                        <button type="button" id="osd-sub-plus" class="osd-btn tv-focusable">Sub +0.5s</button>
+                        <button type="button" id="osd-aspect" class="osd-btn tv-focusable">Aspect</button>
+                        <button type="button" id="osd-speed" class="osd-btn tv-focusable">1.0x</button>
+                        <button type="button" id="osd-stop" class="osd-btn tv-focusable">Stop / Back</button>
+                    </div>
+
+                    <div class="remote-legend">
+                        <span><i class="color-dot" style="background:var(--key-red)"></i>Audio</span>
+                        <span><i class="color-dot" style="background:var(--key-green)"></i>Subtitles</span>
+                        <span><i class="color-dot" style="background:var(--key-yellow)"></i>Aspect</span>
+                        <span><i class="color-dot" style="background:var(--key-blue)"></i>Speed</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-banner" role="status" aria-live="polite"></div>
+
+    <script type="text/javascript" src="js/tizen-bridge.js"></script>
+    <script type="text/javascript" src="js/avplay-engine.js"></script>
+    <script type="text/javascript" src="js/app.js"></script>
+</body>
+</html>

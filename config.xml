@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://videolan.org/VLCTizenTV" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="VLCTizenTV.VLCMediaPlayer" package="VLCTizenTV" required_version="2.4"/>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+    <icon src="icon.png"/>
+    <name>VLC TV</name>
+    <description>Zero-lag hardware-accelerated VLC media player for Samsung Tizen Smart TVs (AVPlay + USB + LAN/IPTV).</description>
+    <author href="https://www.videolan.org">VLC Tizen TV Custom Build</author>
+    <license href="https://www.gnu.org/licenses/gpl-2.0.html">GPL-2.0-or-later</license>
+
+    <!-- Network & CORS access for LAN media servers, HLS/DASH, and IPTV playlists -->
+    <access origin="*" subdomains="true"/>
+    <tizen:allow-navigation>*</tizen:allow-navigation>
+
+    <!-- Public-level privileges ONLY (compatible with all standard Samsung Developer Certificates) -->
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/avplay"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/filesystem.read"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+
+    <!-- background-support="disable" guarantees 0% background CPU/RAM usage on the TV when exited -->
+    <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

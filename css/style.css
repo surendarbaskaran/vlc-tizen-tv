@@ -1,0 +1,706 @@
+/*
+ * VLC Tizen TV - Zero-Lag 60fps Hardware-Composited Stylesheet
+ * Rules strictly enforced for Samsung TV SoC performance:
+ * 1. NO backdrop-filter / blur() (prevents WebKit GPU frame drops)
+ * 2. NO animated box-shadow or layout-thrashing transitions
+ * 3. Transparent hole-punching during AVPlay hardware playback
+ * 4. Complete DOM hiding (display:none / visibility:hidden) when OSD is inactive
+ */
+
+:root {
+    --bg-base: #0b0d12;
+    --bg-rail: #10141c;
+    --bg-panel: #141923;
+    --bg-elevated: #1b2230;
+    --bg-hover: #222b3c;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text-primary: #f3f5f9;
+    --text-secondary: #a4aec0;
+    --text-muted: #6e788c;
+    --vlc-amber: #ff8800;
+    --vlc-amber-bright: #ffa033;
+    --vlc-amber-surface: rgba(255, 136, 0, 0.14);
+    --status-ok: #2ac769;
+    --status-err: #f05252;
+    --key-red: #e5484d;
+    --key-green: #30a46c;
+    --key-yellow: #f5ba18;
+    --key-blue: #3b82f6;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: "SamsungOne", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Scale smoothly for 1080p & 4K TV viewports */
+@media (min-width: 1600px) {
+    html { font-size: 19px; }
+}
+@media (max-width: 960px) {
+    html { font-size: 13px; }
+}
+
+/* CRITICAL: Hole-punch transparent background for Samsung Hardware AVPlay Video Plane */
+html.playing-mode,
+body.playing-mode {
+    background-color: transparent !important;
+}
+
+body.playing-mode #app-shell {
+    display: none !important;
+}
+
+/* Hardware AVPlay Object & HTML5 Fallback Video */
+#av-player {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+}
+
+#html5-player {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    background: #000;
+    object-fit: contain;
+    display: none;
+}
+
+/* Main 10-Foot TV Application Shell */
+#app-shell {
+    position: relative;
+    z-index: 10;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-base);
+}
+
+/* Left Navigation Rail */
+.nav-rail {
+    width: 17.5rem;
+    flex-shrink: 0;
+    background-color: var(--bg-rail);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    padding: 1.75rem 1.15rem;
+}
+
+.brand-header {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.25rem 0.65rem 1.5rem;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 1.25rem;
+}
+
+.brand-cone {
+    width: 2.5rem;
+    height: 2.5rem;
+    flex-shrink: 0;
+}
+
+.brand-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+}
+
+.brand-sub {
+    font-size: 0.75rem;
+    color: var(--vlc-amber);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    flex: 1;
+}
+
+.nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    width: 100%;
+    padding: 0.85rem 1rem;
+    border-radius: 0.6rem;
+    border: 2px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 90ms ease-out, background-color 90ms ease-out;
+}
+
+.nav-btn svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    opacity: 0.85;
+}
+
+.nav-btn.active-tab {
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+}
+
+.nav-btn.active-tab svg {
+    color: var(--vlc-amber);
+    opacity: 1;
+}
+
+/* Unified 10-foot TV D-Pad Focus State */
+.tv-focusable:focus,
+.tv-focusable.tv-focused {
+    outline: none;
+    border-color: var(--vlc-amber) !important;
+    background-color: var(--vlc-amber-surface) !important;
+    color: var(--text-primary) !important;
+    transform: translate3d(0, 0, 0) scale(1.015);
+}
+
+.rail-footer {
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.hw-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.hw-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background-color: var(--status-ok);
+}
+
+/* Main Content Stage */
+.content-stage {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 1.75rem 2.25rem;
+    overflow: hidden;
+}
+
+.stage-topbar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1.1rem;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 1.35rem;
+}
+
+.stage-heading {
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.stage-hint {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+.view-pane {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.4rem;
+}
+
+.view-pane.active-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+/* Section Headers & Cards */
+.section-label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 0.55rem;
+}
+
+.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.9rem;
+}
+
+.media-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 1.05rem 1.15rem;
+    background-color: var(--bg-panel);
+    border: 2px solid var(--border-subtle);
+    border-radius: 0.7rem;
+    text-align: left;
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: transform 90ms ease-out;
+}
+
+.media-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.65rem;
+}
+
+.media-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.18rem 0.5rem;
+    border-radius: 0.3rem;
+    background-color: var(--bg-elevated);
+    color: var(--vlc-amber-bright);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.media-card-title {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+
+.media-card-meta {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+/* List Rows (USB Browser & M3U Channels) */
+.list-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.list-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.85rem 1.1rem;
+    background-color: var(--bg-panel);
+    border: 2px solid var(--border-subtle);
+    border-radius: 0.55rem;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+}
+
+.list-row-main {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.list-icon {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.45rem;
+    background-color: var(--bg-elevated);
+    color: var(--vlc-amber);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.78rem;
+    flex-shrink: 0;
+}
+
+.list-title {
+    font-size: 0.98rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.list-sub {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+/* Inputs & Action Buttons */
+.form-panel {
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.75rem;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+}
+
+.field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.field-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.tv-input {
+    width: 100%;
+    padding: 0.8rem 1rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--border-strong);
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-size: 0.98rem;
+    font-family: monospace;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.tv-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1.15rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--border-strong);
+    background-color: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tv-btn-primary {
+    background-color: var(--vlc-amber);
+    border-color: var(--vlc-amber);
+    color: #0b0d12;
+    font-weight: 700;
+}
+
+.tv-btn-primary:focus,
+.tv-btn-primary.tv-focused {
+    background-color: var(--vlc-amber-bright) !important;
+    border-color: #ffffff !important;
+    color: #0b0d12 !important;
+}
+
+.tv-chip {
+    padding: 0.42rem 0.75rem;
+    border-radius: 0.4rem;
+    border: 2px solid var(--border-subtle);
+    background-color: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-family: monospace;
+    cursor: pointer;
+}
+
+/* Telemetry & Settings Grid */
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 0.9rem;
+}
+
+.stat-box {
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.65rem;
+    padding: 1.05rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.stat-k {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    font-weight: 700;
+}
+
+.stat-v {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+/* Full-Screen Zero-Lag Video Player View */
+#player-view {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 30;
+    display: none;
+}
+
+body.playing-mode #player-view {
+    display: block;
+}
+
+/* Subtitle Canvas - Zero background reflow, cinema outline */
+#subtitle-overlay {
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    bottom: 13%;
+    text-align: center;
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #ffffff;
+    text-shadow: 0 2px 4px #000000, 0 0 8px #000000, 1px 1px 0 #000000, -1px -1px 0 #000000;
+    white-space: pre-line;
+    pointer-events: none;
+    z-index: 32;
+}
+
+/* Lightweight GPU Spinner */
+#buffer-indicator {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background-color: rgba(11, 13, 18, 0.88);
+    border: 1px solid var(--border-strong);
+    padding: 0.9rem 1.4rem;
+    border-radius: 0.65rem;
+    display: none;
+    align-items: center;
+    gap: 0.8rem;
+    z-index: 35;
+}
+
+#buffer-indicator.visible {
+    display: flex;
+}
+
+.spinner-ring {
+    width: 1.4rem;
+    height: 1.4rem;
+    border: 3px solid rgba(255, 255, 255, 0.2);
+    border-top-color: var(--vlc-amber);
+    border-radius: 50%;
+    animation: vlc-spin 0.75s linear infinite;
+}
+
+@keyframes vlc-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* OSD Overlay - Completely hidden from compositor after 4s idle */
+#player-osd {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    z-index: 34;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 140ms ease-out;
+}
+
+#player-osd.osd-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.osd-topbar {
+    background: linear-gradient(to bottom, rgba(8, 10, 14, 0.92), rgba(8, 10, 14, 0));
+    padding: 1.5rem 2.25rem 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.osd-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.osd-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-shrink: 0;
+}
+
+.osd-bottom {
+    background: linear-gradient(to top, rgba(8, 10, 14, 0.95) 65%, rgba(8, 10, 14, 0));
+    padding: 2.5rem 2.25rem 1.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.progress-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.time-label {
+    font-family: monospace;
+    font-size: 0.95rem;
+    font-weight: 600;
+    min-width: 4.8rem;
+    color: var(--text-secondary);
+}
+
+.progress-track {
+    flex: 1;
+    height: 0.55rem;
+    background-color: rgba(255, 255, 255, 0.2);
+    border-radius: 99px;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.progress-fill {
+    height: 100%;
+    width: 0%;
+    background-color: var(--vlc-amber);
+}
+
+.osd-controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.osd-btn-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.osd-btn {
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.45rem;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    background-color: rgba(24, 30, 42, 0.94);
+    color: var(--text-primary);
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.remote-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.9rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.color-dot {
+    display: inline-block;
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 2px;
+    margin-right: 0.3rem;
+    vertical-align: middle;
+}
+
+/* Lightweight Toast Banner */
+#toast-banner {
+    position: fixed;
+    top: 1.5rem;
+    right: 2rem;
+    z-index: 60;
+    background-color: #161c27;
+    border: 1px solid var(--vlc-amber);
+    color: var(--text-primary);
+    padding: 0.7rem 1.15rem;
+    border-radius: 0.5rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    display: none;
+}
+
+#toast-banner.show {
+    display: block;
+}

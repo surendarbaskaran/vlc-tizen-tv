@@ -1,0 +1,17 @@
+# Never commit Samsung Developer Certificates or device-signed packages
+*.p12
+*.pwd
+*.pri
+*.csr
+*.crt
+author-signature.xml
+signature1.xml
+signature2.xml
+dist/*-signed.wgt
+dist/*Source-Project.zip
+
+# Python & OS temp files
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
