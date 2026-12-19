@@ -2,7 +2,7 @@
 
 A lightweight (~31 KB), zero-framework media player built specifically for **Samsung Smart TVs running Tizen OS (2016–2026+ models, Tizen 2.4–10.0)**.
 
-- **Direct Package Download (`.wgt`):** [`VLC-Tizen-TV.wgt` (Latest Release)](https://github.com/surendarbaskaran/vlc-tizen-tv/releases/latest/download/VLC-Tizen-TV.wgt)
+- **Direct Package Download (`.wgt`):** [`VLC-Tizen-TV.wgt` (31.0 KB Direct Download)](https://github.com/surendarbaskaran/vlc-tizen-tv/raw/main/dist/VLC-Tizen-TV.wgt)
 
 ## Why Zero Lag (App & Whole TV)
 1. **Direct SoC Hardware Decoding (`webapis.avplay`)**: Video & audio bypass JavaScript completely and run on Samsung's dedicated hardware media pipeline (supports 4K UHD HDR, HEVC/H.265, H.264, MKV, MP4, TS, HLS `.m3u8`, MPEG-DASH `.mpd`, Dolby Digital/AC3 where supported by TV hardware).
