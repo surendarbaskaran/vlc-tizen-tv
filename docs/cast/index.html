@@ -352,24 +352,29 @@
       </div>
 
       <div class="mode-switch" role="tablist">
-        <button type="button" id="mode-live" class="mode-opt active">Instant Live Stream</button>
-        <button type="button" id="mode-beam" class="mode-opt">Original File Beam (iOS/HD)</button>
+        <button type="button" id="mode-beam" class="mode-opt active">Lock-Safe Transfer ✓</button>
+        <button type="button" id="mode-live" class="mode-opt">Live (Keep Phone On)</button>
       </div>
+
+      <p class="hint" id="mode-desc">
+        <strong>Lock-Safe Transfer</strong> sends the complete video over Wi-Fi to your TV. Keep screen unlocked only during transfer — once at <strong>100%</strong>, you can lock or close your phone and the TV keeps playing!
+      </p>
 
       <label class="file-drop" id="file-picker-label">
         <input id="input-local-file" type="file" accept="video/*,audio/*,.mkv,.mp4,.mov,.webm,.avi,.mp3,.flac,.m4a">
         <strong id="picked-file-name">Tap to Pick Video or Movie From Phone</strong>
-        <span>MP4, MKV, MOV, WebM, MP3, FLAC · Streams over local Wi-Fi</span>
+        <span>MP4, MKV, MOV, WebM, MP3, FLAC · Best under ~350 MB for browser RAM</span>
       </label>
 
       <div class="progress-bar" id="beam-progress-wrap"><div id="beam-progress-fill"></div></div>
+      <p class="hint" id="beam-status-text" style="display:none;font-weight:600;color:var(--amber-bright);"></p>
 
       <div id="local-preview-box">
         <video id="local-video" controls playsinline></video>
-        <p class="hint" id="local-stream-hint">Playing on phone &amp; streaming live to Samsung TV via local Wi-Fi WebRTC.</p>
+        <p class="hint" id="local-stream-hint">⚠ Live mode pauses if you lock your phone or switch apps. Use Lock-Safe Transfer instead.</p>
       </div>
 
-      <button id="btn-cast-file" type="button" class="btn btn-primary btn-full">Cast Selected Phone Video to TV</button>
+      <button id="btn-cast-file" type="button" class="btn btn-primary btn-full">Send to TV (Lock-Safe)</button>
     </section>
 
     <!-- Cast Direct Web URL / HLS / IPTV M3U -->
@@ -463,9 +468,11 @@
       var pendingIce = [];
       var selectedFile = null;
       var pendingSubText = '';
-      var fileCastMode = isIOS ? 'beam' : 'live'; // Auto-select Original Beam on iOS Safari
+      var fileCastMode = 'beam'; // Always default to Lock-Safe Transfer so locking phone doesn't stop playback
       var lastTvDurationMs = 0;
       var isDraggingScrubber = false;
+      var wakeLockSentinel = null;
+      var isTransferActive = false;
 
       var els = {
         connDot: document.getElementById('conn-dot'),
@@ -475,10 +482,12 @@
         btnPair: document.getElementById('btn-pair'),
         modeLive: document.getElementById('mode-live'),
         modeBeam: document.getElementById('mode-beam'),
+        modeDesc: document.getElementById('mode-desc'),
         inputFile: document.getElementById('input-local-file'),
         pickedName: document.getElementById('picked-file-name'),
         beamWrap: document.getElementById('beam-progress-wrap'),
         beamFill: document.getElementById('beam-progress-fill'),
+        beamStatus: document.getElementById('beam-status-text'),
         previewBox: document.getElementById('local-preview-box'),
         localVideo: document.getElementById('local-video'),
         localHint: document.getElementById('local-stream-hint'),
@@ -494,6 +503,30 @@
         inputSubFile: document.getElementById('input-sub-file'),
         toast: document.getElementById('toast')
       };
+
+      function requestWakeLock() {
+        if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+        if (wakeLockSentinel) return;
+        navigator.wakeLock.request('screen').then(function (sentinel) {
+          wakeLockSentinel = sentinel;
+          sentinel.addEventListener('release', function () {
+            wakeLockSentinel = null;
+          });
+        }).catch(function () {});
+      }
+
+      function releaseWakeLock() {
+        if (wakeLockSentinel) {
+          try { wakeLockSentinel.release(); } catch (e) {}
+          wakeLockSentinel = null;
+        }
+      }
+
+      function setBeamStatus(text, isError, isDone) {
+        els.beamStatus.style.display = text ? 'block' : 'none';
+        els.beamStatus.textContent = text || '';
+        els.beamStatus.style.color = isError ? 'var(--err)' : (isDone ? 'var(--ok)' : 'var(--amber-bright)');
+      }
 
       function toast(msg) {
         els.toast.textContent = msg;
@@ -711,26 +744,51 @@
           } else {
             pendingIce.push(cand);
           }
+        } else if (msg.type === 'BEAM_PROGRESS') {
+          var recvPct = typeof msg.pct === 'number' ? msg.pct : 0;
+          var recvMb = ((msg.received || 0) / (1024 * 1024)).toFixed(1);
+          var totMb = ((msg.total || 0) / (1024 * 1024)).toFixed(1);
+          els.beamFill.style.width = Math.min(99, recvPct) + '%';
+          if (msg.total > 0) {
+            setBeamStatus('Transferring to TV: ' + recvPct + '% (' + recvMb + ' / ' + totMb + ' MB) — keep screen on until 100%', false, false);
+          }
         } else if (msg.type === 'BEAM_COMPLETE') {
+          isTransferActive = false;
+          releaseWakeLock();
           els.beamFill.style.width = '100%';
-          toast('Playing original file on Samsung TV!');
-          setTimeout(function () { els.beamWrap.style.display = 'none'; }, 1500);
+          els.btnCastFile.disabled = false;
+          els.btnCastFile.textContent = 'Send Another Video (Lock-Safe)';
+          setBeamStatus('✓ Complete! You can lock or close your phone — TV will keep playing.', false, true);
+          toast('Sent! Safe to lock your phone now.');
+          setTimeout(function () { els.beamWrap.style.display = 'none'; }, 1800);
         } else if (msg.type === 'TV_ERROR') {
+          isTransferActive = false;
+          releaseWakeLock();
+          els.btnCastFile.disabled = false;
+          els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+          setBeamStatus(msg.error || 'Transfer error', true, false);
           toast(msg.error || 'TV playback error');
         }
       }
 
-      /* ---------------- Mode Switch (Live Stream vs Original Beam) ---------------- */
+      /* ---------------- Mode Switch (Lock-Safe Transfer vs Live) ---------------- */
       function updateModeUi(mode) {
         fileCastMode = mode;
         els.modeLive.classList.toggle('active', mode === 'live');
         els.modeBeam.classList.toggle('active', mode === 'beam');
+        if (mode === 'beam') {
+          els.modeDesc.innerHTML = '<strong>Lock-Safe Transfer</strong> sends the complete video over Wi-Fi to your TV. Keep screen unlocked only during transfer — once at <strong>100%</strong>, you can lock or close your phone and the TV keeps playing!';
+          els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+        } else {
+          els.modeDesc.innerHTML = '<strong>⚠ Live Stream:</strong> Starts instantly without transferring first, but Android/iOS freezes browser streaming if you <strong>lock your phone or switch apps</strong>.';
+          els.btnCastFile.textContent = 'Start Live Stream (Phone Must Stay On)';
+        }
       }
       updateModeUi(fileCastMode);
 
       els.modeLive.addEventListener('click', function () {
         if (isIOS) {
-          toast('iPhone Safari uses Original File Beam mode for full HD quality');
+          toast('iPhone Safari requires Lock-Safe Transfer mode for HD playback');
           updateModeUi('beam');
           return;
         }
@@ -741,8 +799,14 @@
       /* ---------------- Local Phone Video Casting (WebRTC) ---------------- */
       function closePeer() {
         pendingIce = [];
+        isTransferActive = false;
+        releaseWakeLock();
         if (pc) {
-          try { pc.close(); } catch (e) {}
+          try {
+            pc.oniceconnectionstatechange = null;
+            pc.onconnectionstatechange = null;
+            pc.close();
+          } catch (e) {}
           pc = null;
         }
       }
@@ -751,8 +815,13 @@
         var f = this.files && this.files[0];
         if (!f) return;
         selectedFile = f;
-        var mb = (f.size / (1024 * 1024)).toFixed(1);
-        els.pickedName.textContent = f.name + ' (' + mb + ' MB)';
+        var mb = f.size / (1024 * 1024);
+        els.pickedName.textContent = f.name + ' (' + mb.toFixed(1) + ' MB)';
+        if (mb > 350) {
+          setBeamStatus('Large file (' + mb.toFixed(0) + ' MB): TV browser RAM may reject very large transfers. For big movies, use a LAN HTTP URL (lan-media-server.py) in section 3.', false, false);
+        } else {
+          setBeamStatus('', false, false);
+        }
       });
 
       els.btnCastFile.addEventListener('click', function () {
@@ -777,10 +846,13 @@
 
       function startLiveCaptureWebRtc(file) {
         closePeer();
+        isTransferActive = true;
+        requestWakeLock();
         var objUrl = URL.createObjectURL(file);
         els.previewBox.style.display = 'flex';
         els.localVideo.src = objUrl;
         els.localVideo.muted = false;
+        setBeamStatus('Live mode active — keep phone unlocked & browser open.', false, false);
 
         els.localVideo.play().then(function () {
           var stream = els.localVideo.captureStream ? els.localVideo.captureStream() : els.localVideo.mozCaptureStream();
@@ -796,29 +868,94 @@
           return pc.setLocalDescription(offer);
         }).then(function () {
           sendTv({ type: 'WEBRTC_OFFER', title: file.name, sdp: pc.localDescription });
-          toast('Streaming live to Samsung TV over Wi-Fi!');
+          toast('Streaming live — keep phone unlocked');
         }).catch(function () {
-          toast('Switching to Original File Wi-Fi Beam...');
+          toast('Switching to Lock-Safe Transfer...');
+          updateModeUi('beam');
           startDataChannelFileBeam(file);
+        });
+      }
+
+      function readBlobAsArrayBuffer(blob) {
+        if (typeof blob.arrayBuffer === 'function') {
+          return blob.arrayBuffer();
+        }
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(reader.result); };
+          reader.onerror = function () { reject(reader.error || new Error('File read error')); };
+          reader.readAsArrayBuffer(blob);
+        });
+      }
+
+      function waitForBufferDrain(dc, maxBuffered) {
+        if (dc.bufferedAmount <= maxBuffered) return Promise.resolve();
+        return new Promise(function (resolve) {
+          var settled = false;
+          function done() {
+            if (settled) return;
+            settled = true;
+            dc.onbufferedamountlow = null;
+            clearInterval(poll);
+            resolve();
+          }
+          dc.onbufferedamountlow = function () {
+            if (dc.bufferedAmount <= maxBuffered) done();
+          };
+          var poll = setInterval(function () {
+            if (dc.readyState !== 'open' || dc.bufferedAmount <= maxBuffered) done();
+          }, 25);
         });
       }
 
       function startDataChannelFileBeam(file) {
         closePeer();
+        isTransferActive = true;
+        requestWakeLock();
         els.previewBox.style.display = 'none';
         els.beamWrap.style.display = 'block';
-        els.beamFill.style.width = '2%';
+        els.beamFill.style.width = '1%';
+        els.btnCastFile.disabled = true;
+        els.btnCastFile.textContent = 'Connecting to TV over Wi-Fi...';
+        setBeamStatus('Connecting to TV over Wi-Fi... keep phone unlocked briefly.', false, false);
 
         pc = new RTCPeerConnection(ICE_CONFIG);
-        pc.onicecandidate = function (ev) {
+        var activePc = pc;
+        activePc.onicecandidate = function (ev) {
           if (ev.candidate) sendTv({ type: 'WEBRTC_ICE', candidate: ev.candidate });
         };
 
-        var dc = pc.createDataChannel('filebeam', { ordered: true });
+        activePc.onconnectionstatechange = function () {
+          var st = activePc.connectionState;
+          if ((st === 'failed' || st === 'disconnected') && isTransferActive) {
+            isTransferActive = false;
+            releaseWakeLock();
+            els.btnCastFile.disabled = false;
+            els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+            setBeamStatus('Wi-Fi connection dropped before 100%. Tap to retry while keeping phone unlocked.', true, false);
+          }
+        };
+
+        var dc = activePc.createDataChannel('filebeam', { ordered: true });
         dc.binaryType = 'arraybuffer';
-        dc.bufferedAmountLowThreshold = 256 * 1024;
+        dc.bufferedAmountLowThreshold = 128 * 1024;
+
+        dc.onerror = function () {
+          if (isTransferActive) {
+            isTransferActive = false;
+            releaseWakeLock();
+            els.btnCastFile.disabled = false;
+            els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+            setBeamStatus('Transfer error — verify phone and TV are on the same Wi-Fi.', true, false);
+          }
+        };
 
         dc.onopen = function () {
+          // Use safe SCTP chunk size compatible with older Samsung Tizen Chromium WebRTC stacks
+          var sctpMax = (activePc.sctp && activePc.sctp.maxMessageSize) ? activePc.sctp.maxMessageSize : 16384;
+          var chunkSize = Math.max(8192, Math.min(32768, sctpMax));
+          var highWaterMark = 512 * 1024;
+
           dc.send(JSON.stringify({
             type: 'BEAM_START',
             name: file.name,
@@ -827,52 +964,62 @@
             subtitleText: pendingSubText || ''
           }));
 
-          var chunkSize = 64 * 1024;
-          var offset = 0;
+          els.btnCastFile.textContent = 'Sending to TV... Keep Screen On';
 
-          function pumpNext() {
-            while (offset < file.size) {
-              if (dc.bufferedAmount > 1024 * 1024) {
-                dc.onbufferedamountlow = function () {
-                  dc.onbufferedamountlow = null;
-                  pumpNext();
-                };
-                return;
-              }
-              var slice = file.slice(offset, offset + chunkSize);
-              offset += chunkSize;
-              slice.arrayBuffer().then(function (ab) {
-                if (dc.readyState !== 'open') return;
-                dc.send(ab);
-                var pct = Math.min(99, Math.round((offset / file.size) * 100));
-                els.beamFill.style.width = pct + '%';
-                if (offset >= file.size && dc.bufferedAmount === 0) {
-                  dc.send(JSON.stringify({ type: 'BEAM_END' }));
+          // Strictly sequential async pump — eliminates premature BEAM_END race condition!
+          var offset = 0;
+          var bytesSent = 0;
+          var lastUiPct = -1;
+
+          (function sendLoop() {
+            if (!isTransferActive || dc.readyState !== 'open') return;
+            if (offset >= file.size) {
+              waitForBufferDrain(dc, 0).then(function () {
+                if (dc.readyState === 'open' && bytesSent >= file.size) {
+                  setBeamStatus('Finalizing video on TV (' + (bytesSent / (1024 * 1024)).toFixed(1) + ' MB sent)...', false, false);
+                  dc.send(JSON.stringify({ type: 'BEAM_END', sentBytes: bytesSent }));
                 }
               });
-              // Yield briefly per chunk promise so mobile browser stays buttery smooth
-              setTimeout(pumpNext, 0);
               return;
             }
-            // Wait for buffered bytes to flush before sending BEAM_END
-            var finishCheck = setInterval(function () {
-              if (dc.readyState !== 'open') { clearInterval(finishCheck); return; }
-              if (dc.bufferedAmount === 0) {
-                clearInterval(finishCheck);
-                dc.send(JSON.stringify({ type: 'BEAM_END' }));
+
+            var end = Math.min(file.size, offset + chunkSize);
+            var slice = file.slice(offset, end);
+            offset = end;
+
+            waitForBufferDrain(dc, highWaterMark).then(function () {
+              return readBlobAsArrayBuffer(slice);
+            }).then(function (ab) {
+              if (!isTransferActive || dc.readyState !== 'open') return;
+              dc.send(ab);
+              bytesSent += ab.byteLength;
+              var pct = Math.min(99, Math.floor((bytesSent / file.size) * 100));
+              if (pct !== lastUiPct) {
+                lastUiPct = pct;
+                els.beamFill.style.width = pct + '%';
               }
-            }, 60);
-          }
-          pumpNext();
+              sendLoop();
+            }).catch(function (err) {
+              isTransferActive = false;
+              releaseWakeLock();
+              els.btnCastFile.disabled = false;
+              els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+              setBeamStatus('Read/send failed: ' + (err && err.message ? err.message : err), true, false);
+            });
+          })();
         };
 
-        pc.createOffer().then(function (offer) {
-          return pc.setLocalDescription(offer);
+        activePc.createOffer().then(function (offer) {
+          return activePc.setLocalDescription(offer);
         }).then(function () {
-          sendTv({ type: 'WEBRTC_OFFER', title: file.name, sdp: pc.localDescription });
-          toast('Beaming ' + file.name + ' to TV over local Wi-Fi...');
+          sendTv({ type: 'WEBRTC_OFFER', title: file.name, sdp: activePc.localDescription });
+          toast('Connecting to TV over Wi-Fi...');
         }).catch(function (err) {
-          toast('Beam failed: ' + err.message);
+          isTransferActive = false;
+          releaseWakeLock();
+          els.btnCastFile.disabled = false;
+          els.btnCastFile.textContent = 'Send to TV (Lock-Safe)';
+          setBeamStatus('Transfer failed: ' + err.message, true, false);
         });
       }
 
@@ -892,15 +1039,15 @@
         if (/\.m3u(\?|$)/i.test(url) && !/\.m3u8(\?|$)/i.test(url)) {
           fetch(url).then(function (r) { return r.text(); }).then(function (txt) {
             sendTv({ type: 'CAST_M3U', content: txt, title: url.split('/').pop() });
-            toast('Sent M3U Playlist to TV!');
+            toast('Sent M3U Playlist to TV! Safe to lock phone.');
           }).catch(function () {
             sendTv({ type: 'CAST_URL', url: url, title: url.split('/').pop() || 'Network Stream' });
-            toast('Sent stream URL to TV!');
+            toast('Sent stream URL to TV! Safe to lock phone.');
           });
           return;
         }
         if (sendTv({ type: 'CAST_URL', url: url, title: url.split('/').pop() || 'Phone Cast Stream', subtitleText: pendingSubText })) {
-          toast('Casting stream to Samsung TV!');
+          toast('Playing on TV — safe to lock your phone!');
         }
       });
 
@@ -924,7 +1071,7 @@
           var t = this.getAttribute('data-title');
           els.inputUrl.value = u;
           if (sendTv({ type: 'CAST_URL', url: u, title: t })) {
-            toast('Playing ' + t + ' on TV!');
+            toast('Playing ' + t + ' — safe to lock phone!');
           }
         });
       }
@@ -961,6 +1108,18 @@
             toast('Subtitle loaded — will attach on cast');
           }
         });
+      });
+
+      /* ---------------- Reconnect Remote & Wake Lock on Phone Unlock ---------------- */
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          if (isTransferActive) requestWakeLock();
+          if (roomCode && (!connected || !ws || ws.readyState !== 1)) {
+            connectRoom(roomCode);
+          } else if (connected) {
+            sendTv({ type: 'REQ_STATE' });
+          }
+        }
       });
 
       /* ---------------- Boot & URL Query Auto-Pairing ---------------- */

@@ -7,13 +7,11 @@ A lightweight (~31 KB), zero-framework media player built specifically for **Sam
 - **Phone Cast Mobile Controller (Android & iPhone):** [`https://surendarbaskaran.github.io/vlc-tizen-tv/cast/`](https://surendarbaskaran.github.io/vlc-tizen-tv/cast/)
 - **Re-Sign with Your TV's DUID in Google Colab:** [`Open Sign_VLC_Tizen_TV_Colab.ipynb in Colab`](https://colab.research.google.com/github/surendarbaskaran/vlc-tizen-tv/blob/main/tools/Sign_VLC_Tizen_TV_Colab.ipynb)
 
-## New in v1.1.0 — Stream Videos Directly From Your Phone (Android & iPhone)
-1. Open **VLC TV** on your Samsung TV — the **Phone Cast** tab displays a **QR code** and a **6-digit pairing code**.
-2. Scan the QR code with your phone camera (no mobile app install needed).
-3. From your phone browser, you can:
-   - **Stream any local video/movie stored on your phone** (Gallery / Files / Downloads) directly over your home Wi-Fi via **LAN WebRTC Live Stream** or **Original-Quality Wi-Fi File Beam**.
-   - **Cast any online video URL, HLS `.m3u8` stream, or IPTV `.m3u` playlist** directly to the TV's 4K hardware `AVPlay` engine (keeps playing even after locking your phone).
-   - **Send `.srt` / `.vtt` subtitle files** from your phone onto a running movie and control Play/Pause, Seek, Audio Tracks, Subtitles, and Aspect Ratio from your phone screen.
+## New in v1.2.0 — Lock-Safe Phone Casting (Won't Stop When Phone Locks)
+1. **Fixed premature `BEAM_END` truncation race condition** and switched **Lock-Safe Transfer** to default on both **Android & iPhone** (using safe 16–32 KB SCTP chunks, sequential `await` pumping, TV byte-count integrity check, and **Screen Wake Lock** during transfer). Once transfer reaches **100%**, **you can lock or close your phone completely** and the TV keeps playing from local TV memory!
+2. **Direct URL / M3U / LAN HTTP streams** always play natively on the TV's 4K hardware `AVPlay` decoder — locking or turning off your phone never interrupts playback.
+3. **Instant Unlock Reconnect (`REQ_STATE`)**: Unlocking your phone automatically reconnects the cast controller and syncs the live timeline slider from the TV.
+4. **Why not native `libVLC` or VLC mobile app's Cast button?** Retail Samsung Tizen TVs block third-party native C/C++ `.tpk` apps (`libVLC`), and the official VLC phone app's Cast button only supports **Google Cast (Chromecast)**—which requires Google's proprietary receiver keys unavailable on Samsung Tizen OS. For multi-GB movies stored on your phone with the phone screen off, use a phone HTTP/DLNA server app or Termux + `tools/lan-media-server.py`.
 
 ## Why Zero Lag (App & Whole TV)
 1. **Direct SoC Hardware Decoding (`webapis.avplay`)**: Video & audio bypass JavaScript completely and run on Samsung's dedicated hardware media pipeline (supports 4K UHD HDR, HEVC/H.265, H.264, MKV, MP4, TS, HLS `.m3u8`, MPEG-DASH `.mpd`, Dolby Digital/AC3 where supported by TV hardware).

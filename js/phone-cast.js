@@ -417,6 +417,12 @@
                 }
                 break;
 
+            case 'REQ_STATE':
+                if (typeof this.callbacks.onRequestState === 'function') {
+                    this.callbacks.onRequestState();
+                }
+                break;
+
             case 'REMOTE_CMD':
                 if (typeof this.callbacks.onRemoteCmd === 'function') {
                     this.callbacks.onRemoteCmd(msg.cmd, msg.value);
@@ -446,8 +452,18 @@
         this.beamChunks = [];
         this.beamMeta = null;
         this.beamReceivedBytes = 0;
+        this.lastAckPct = -1;
+        this.hasLiveTrack = false;
+        if (this.closeTimer) {
+            clearTimeout(this.closeTimer);
+            this.closeTimer = null;
+        }
         if (this.pc) {
-            try { this.pc.close(); } catch (e) {}
+            try {
+                this.pc.oniceconnectionstatechange = null;
+                this.pc.onconnectionstatechange = null;
+                this.pc.close();
+            } catch (e) {}
             this.pc = null;
         }
     };
@@ -463,6 +479,7 @@
         this._closePeer();
         var pc = new PeerConn(ICE_CONFIG);
         this.pc = pc;
+        var isBeamSession = false;
 
         pc.onicecandidate = function (ev) {
             if (ev.candidate) {
@@ -470,16 +487,43 @@
             }
         };
 
-        // Path A: Live MediaStream (Android captureStream audio+video tracks over local Wi-Fi)
+        function handleConnState() {
+            var st = pc.connectionState || pc.iceConnectionState;
+            if (st === 'disconnected' || st === 'failed') {
+                // Only warn when a LIVE MediaStream drops (phone locked/backgrounded).
+                // Once a Lock-Safe File Beam has finished, TV plays independently from Blob!
+                if (self.hasLiveTrack && typeof self.callbacks.onLiveStreamDrop === 'function') {
+                    self.callbacks.onLiveStreamDrop();
+                } else if (isBeamSession && self.beamMeta && self.beamReceivedBytes < self.beamMeta.size) {
+                    var pct = self.beamMeta.size > 0
+                        ? Math.floor((self.beamReceivedBytes / self.beamMeta.size) * 100)
+                        : 0;
+                    self.sendToPhone({
+                        type: 'TV_ERROR',
+                        error: 'Transfer interrupted at ' + pct + '%. Keep phone unlocked until transfer reaches 100%.'
+                    });
+                    if (typeof self.callbacks.onBeamError === 'function') {
+                        self.callbacks.onBeamError('Transfer interrupted at ' + pct + '% — keep phone unlocked until 100%');
+                    }
+                    self._closePeer();
+                }
+            }
+        }
+        pc.oniceconnectionstatechange = handleConnState;
+        pc.onconnectionstatechange = handleConnState;
+
+        // Path A: Live MediaStream (captureStream audio+video tracks — requires phone screen on)
         pc.ontrack = function (ev) {
+            self.hasLiveTrack = true;
             var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
             if (typeof self.callbacks.onCastMediaStream === 'function') {
                 self.callbacks.onCastMediaStream(stream, msg.title || 'Phone Live Stream');
             }
         };
 
-        // Path B: High-Speed LAN File Beam over RTCDataChannel (iPhone iOS Safari & Original File Quality)
+        // Path B: Lock-Safe LAN File Beam over RTCDataChannel (once 100%, phone can lock/close!)
         pc.ondatachannel = function (ev) {
+            isBeamSession = true;
             var ch = ev.channel;
             ch.binaryType = 'arraybuffer';
             ch.onmessage = function (dce) {
@@ -487,34 +531,87 @@
                     var ctrl;
                     try { ctrl = JSON.parse(dce.data); } catch (e) { return; }
                     if (ctrl.type === 'BEAM_START') {
-                        self._revokeBlob();
                         self.beamChunks = [];
                         self.beamReceivedBytes = 0;
+                        self.lastAckPct = 0;
                         self.beamMeta = ctrl;
                         if (typeof self.callbacks.onBeamProgress === 'function') {
                             self.callbacks.onBeamProgress(0, ctrl.name, ctrl.size);
                         }
+                        self.sendToPhone({ type: 'BEAM_PROGRESS', pct: 0, received: 0, total: ctrl.size });
                     } else if (ctrl.type === 'BEAM_END' && self.beamMeta) {
-                        var blob = new Blob(self.beamChunks, { type: self.beamMeta.mime || 'video/mp4' });
-                        self.beamChunks = [];
-                        self.activeBlobUrl = global.URL.createObjectURL(blob);
-                        if (typeof self.callbacks.onCastUrl === 'function') {
-                            self.callbacks.onCastUrl({
-                                url: self.activeBlobUrl,
-                                title: self.beamMeta.name || 'Beamed Phone Video',
-                                subtitleText: self.beamMeta.subtitleText || '',
-                                forceHtml5: true
-                            });
+                        var expected = Number(self.beamMeta.size) || 0;
+                        if (expected > 0 && self.beamReceivedBytes < expected) {
+                            var pctDone = Math.floor((self.beamReceivedBytes / expected) * 100);
+                            var errTxt = 'Incomplete video transfer (' + pctDone + '%, ' +
+                                self.beamReceivedBytes + ' / ' + expected + ' bytes). Keep phone unlocked until 100%.';
+                            self.beamChunks = [];
+                            self.beamMeta = null;
+                            self.sendToPhone({ type: 'TV_ERROR', error: errTxt });
+                            if (typeof self.callbacks.onBeamError === 'function') {
+                                self.callbacks.onBeamError(errTxt);
+                            }
+                            self._closePeer();
+                            return;
                         }
-                        self.sendToPhone({ type: 'BEAM_COMPLETE' });
+                        try {
+                            var prevBlob = self.activeBlobUrl;
+                            var blob = new Blob(self.beamChunks, { type: self.beamMeta.mime || 'video/mp4' });
+                            self.beamChunks = [];
+                            var nextBlob = global.URL.createObjectURL(blob);
+                            self.activeBlobUrl = nextBlob;
+                            var finishedMeta = self.beamMeta;
+                            self.beamMeta = null;
+                            isBeamSession = false;
+
+                            if (typeof self.callbacks.onCastUrl === 'function') {
+                                self.callbacks.onCastUrl({
+                                    url: nextBlob,
+                                    title: finishedMeta.name || 'Phone Video',
+                                    subtitleText: finishedMeta.subtitleText || '',
+                                    forceHtml5: true,
+                                    lockSafe: true
+                                });
+                            }
+                            if (prevBlob) {
+                                setTimeout(function () {
+                                    try { global.URL.revokeObjectURL(prevBlob); } catch (e) {}
+                                }, 1500);
+                            }
+                            self.sendToPhone({ type: 'BEAM_COMPLETE', received: self.beamReceivedBytes });
+                            // Release WebRTC PeerConnection shortly after ACK so TV uses minimal RAM
+                            // and phone locking/disconnecting never affects local Blob playback.
+                            self.closeTimer = setTimeout(function () {
+                                self._closePeer();
+                            }, 800);
+                        } catch (memErr) {
+                            self.beamChunks = [];
+                            self.beamMeta = null;
+                            var oomMsg = 'TV out of memory for this file size. Use LAN Server HTTP link for very large movies.';
+                            self.sendToPhone({ type: 'TV_ERROR', error: oomMsg });
+                            if (typeof self.callbacks.onBeamError === 'function') {
+                                self.callbacks.onBeamError(oomMsg);
+                            }
+                            self._closePeer();
+                        }
                     }
                 } else if (dce.data instanceof ArrayBuffer) {
+                    if (!self.beamMeta) return;
                     self.beamChunks.push(new Uint8Array(dce.data));
                     self.beamReceivedBytes += dce.data.byteLength;
-                    if (self.beamMeta && self.beamMeta.size > 0) {
+                    if (self.beamMeta.size > 0) {
                         var pct = Math.min(99, Math.floor((self.beamReceivedBytes / self.beamMeta.size) * 100));
-                        if (typeof self.callbacks.onBeamProgress === 'function') {
+                        if (typeof self.callbacks.onBeamProgress === 'function' && (pct >= self.lastAckPct + 4 || pct === 99)) {
                             self.callbacks.onBeamProgress(pct, self.beamMeta.name, self.beamMeta.size);
+                        }
+                        if (pct >= self.lastAckPct + 5 || pct === 99) {
+                            self.lastAckPct = pct;
+                            self.sendToPhone({
+                                type: 'BEAM_PROGRESS',
+                                pct: pct,
+                                received: self.beamReceivedBytes,
+                                total: self.beamMeta.size
+                            });
                         }
                     }
                 }

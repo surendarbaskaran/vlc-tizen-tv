@@ -283,7 +283,7 @@
             },
             onCastUrl: function (req) {
                 state.activePlaylistIdx = -1;
-                showToast('Casting from phone: ' + (req.title || 'Stream'));
+                showToast(req.lockSafe ? 'Transfer complete — safe to lock your phone!' : ('Casting from phone: ' + (req.title || 'Stream')));
                 startMediaPlayback({
                     title: req.title || 'Phone Cast Video',
                     url: req.url,
@@ -299,13 +299,31 @@
             },
             onBeamProgress: function (pct, fileName, totalBytes) {
                 if (pct === 0) {
-                    showToast('Receiving ' + fileName + ' over Wi-Fi...');
+                    showToast('Receiving ' + fileName + ' (keep phone unlocked until 100%)');
                 }
                 els.castLiveBadge.textContent = 'Receiving ' + fileName + ': ' + pct + '% (' + formatBytes(totalBytes) + ')';
                 if (state.isPlayingMode) {
-                    els.bufferText.textContent = 'Beaming from Phone: ' + pct + '%';
+                    els.bufferText.textContent = 'Transferring from Phone: ' + pct + '%';
                     els.bufferIndicator.classList.add('visible');
                 }
+            },
+            onBeamError: function (errMsg) {
+                els.bufferIndicator.classList.remove('visible');
+                els.castLiveBadge.textContent = 'Transfer interrupted — retry with phone unlocked';
+                showToast(errMsg);
+            },
+            onLiveStreamDrop: function () {
+                showToast('Phone locked/disconnected — use Lock-Safe Transfer to keep playing with phone off');
+                els.castLiveBadge.textContent = 'Live stream paused (phone locked)';
+            },
+            onRequestState: function () {
+                phoneCast.reportPlaybackState({
+                    state: state.isPlayingMode ? engine.state : 'IDLE',
+                    title: state.isPlayingMode && state.currentMedia ? state.currentMedia.title : 'Ready',
+                    currentTimeMs: state.isPlayingMode ? engine.currentTimeMs : 0,
+                    durationMs: state.isPlayingMode ? engine.durationMs : 0,
+                    speed: els.osdSpeed.textContent
+                });
             },
             onCastM3u: function (content, label) {
                 parseAndRenderM3U(content, label || 'Phone M3U');
