@@ -1,7 +1,8 @@
 /**
- * VLC Tizen TV - Dual-Mode Zero-Lag Media Engine
- * Primary: Samsung Hardware SoC Decoder (webapis.avplay) -> 0% CPU video decoding, 4K UHD HDR.
- * Fallback: HTML5 <video> element for PC/Mac/Web Simulator testing.
+ * VLC Tizen TV - Multi-Backend Zero-Lag Media Engine (v1.1.0)
+ * 1. Primary: Samsung Hardware SoC Decoder (webapis.avplay) -> 0% CPU video decoding, 4K UHD HDR.
+ * 2. Automatic Failover: HTML5 <video> if AVPlay rejects TLS/container, or for Phone Wi-Fi Blob Beams.
+ * 3. Direct LAN WebRTC MediaStream playback for live phone-to-TV local file casting.
  * Includes binary-searched SRT/VTT subtitle sync with zero-mutation idle ticks.
  */
 (function (global) {
@@ -22,7 +23,6 @@
     var PLAYBACK_SPEEDS = [0.5, 1.0, 1.25, 1.5, 2.0];
 
     function parseTimecodeToMs(tc) {
-        // Supports 00:01:23,456 or 00:01:23.456 or 01:23.456
         var parts = tc.trim().replace(',', '.').split(':');
         var h = 0, m = 0, s = 0;
         if (parts.length === 3) {
@@ -86,25 +86,28 @@
         this.videoEl = options.videoElement;
         this.callbacks = options.callbacks || {};
         this.useHardware = !!(global.webapis && global.webapis.avplay);
+        this.activeBackend = this.useHardware ? 'avplay' : 'html5'; // 'avplay' | 'html5' | 'webrtc'
 
-        this.state = 'NONE'; // NONE | LOADING | PLAYING | PAUSED | STOPPED | ERROR
+        this.state = 'NONE';
         this.currentTimeMs = 0;
         this.durationMs = 0;
         this.currentUrl = '';
+        this.pendingResumeMs = 0;
+        this.triedHtml5Fallback = false;
         this.bufferProfile = 'balanced';
         this.displayModeIdx = 0;
-        this.speedIdx = 1; // 1.0x
+        this.speedIdx = 1;
 
         this.audioTracks = [];
         this.activeAudioIdx = 0;
-        this.subtitleTracks = []; // { id, label, kind: 'embedded'|'external'|'off', index }
+        this.subtitleTracks = [];
         this.activeSubtitleIdx = 0;
         this.subtitleOffsetMs = 0;
         this.externalCues = [];
         this.lastRenderedSubText = '';
         this.videoMeta = { width: 0, height: 0, codec: '' };
 
-        this._bindHtml5Fallback();
+        this._bindHtml5Events();
     }
 
     AVPlayEngine.prototype.getBufferProfileInfo = function () {
@@ -118,35 +121,45 @@
         return this.getBufferProfileInfo();
     };
 
-    AVPlayEngine.prototype._bindHtml5Fallback = function () {
+    AVPlayEngine.prototype._isUsingHtml5 = function () {
+        return this.activeBackend === 'html5' || this.activeBackend === 'webrtc';
+    };
+
+    AVPlayEngine.prototype._bindHtml5Events = function () {
         var self = this;
         if (!this.videoEl) return;
 
         this.videoEl.addEventListener('loadedmetadata', function () {
-            if (self.useHardware) return;
-            self.durationMs = isFinite(self.videoEl.duration) ? Math.round(self.videoEl.duration * 1000) : 0;
+            if (!self._isUsingHtml5()) return;
+            self.durationMs = (self.activeBackend === 'webrtc' || !isFinite(self.videoEl.duration))
+                ? 0
+                : Math.round(self.videoEl.duration * 1000);
             self.videoMeta = {
                 width: self.videoEl.videoWidth || 1920,
                 height: self.videoEl.videoHeight || 1080,
-                codec: 'HTML5 Hardware/Browser'
+                codec: self.activeBackend === 'webrtc' ? 'Wi-Fi WebRTC Direct' : 'HTML5 Decoder'
             };
+            if (self.pendingResumeMs > 1000 && self.durationMs > self.pendingResumeMs + 2000) {
+                try { self.videoEl.currentTime = self.pendingResumeMs / 1000; } catch (e) {}
+                self.pendingResumeMs = 0;
+            }
             self._buildFallbackTracks();
             self._emit('onMeta', {
                 durationMs: self.durationMs,
                 videoMeta: self.videoMeta,
-                engine: 'HTML5 Video'
+                engine: self.activeBackend === 'webrtc' ? 'Phone Wi-Fi WebRTC' : 'HTML5 Video'
             });
         });
 
         this.videoEl.addEventListener('playing', function () {
-            if (self.useHardware) return;
+            if (!self._isUsingHtml5()) return;
             self.state = 'PLAYING';
             self._emit('onBufferComplete');
             self._emit('onStateChange', 'PLAYING');
         });
 
         this.videoEl.addEventListener('pause', function () {
-            if (self.useHardware) return;
+            if (!self._isUsingHtml5()) return;
             if (self.state !== 'STOPPED' && self.state !== 'NONE') {
                 self.state = 'PAUSED';
                 self._emit('onStateChange', 'PAUSED');
@@ -154,30 +167,31 @@
         });
 
         this.videoEl.addEventListener('waiting', function () {
-            if (self.useHardware) return;
+            if (!self._isUsingHtml5()) return;
             self._emit('onBufferStart');
         });
 
         this.videoEl.addEventListener('timeupdate', function () {
-            if (self.useHardware) return;
+            if (!self._isUsingHtml5()) return;
             self.currentTimeMs = Math.round((self.videoEl.currentTime || 0) * 1000);
             self._tickExternalSubtitles(self.currentTimeMs);
             self._emit('onTimeUpdate', self.currentTimeMs, self.durationMs);
         });
 
         this.videoEl.addEventListener('ended', function () {
-            if (self.useHardware) return;
+            if (!self._isUsingHtml5()) return;
             self.state = 'STOPPED';
             self._emit('onEnded');
         });
 
         this.videoEl.addEventListener('error', function () {
-            if (self.useHardware || self.state === 'NONE' || !self.currentUrl) return;
+            if (!self._isUsingHtml5() || self.state === 'NONE') return;
+            if (!self.currentUrl && self.activeBackend !== 'webrtc') return;
             self.state = 'ERROR';
             var mediaErr = self.videoEl.error;
-            var msg = 'Stream failed to load or unsupported codec in browser preview.';
+            var msg = 'Unable to play stream (check network URL or codec support).';
             if (mediaErr && mediaErr.code === 4) {
-                msg = 'Format/CORS unsupported in browser preview (plays natively on Samsung TV AVPlay).';
+                msg = 'Unsupported video codec or blocked stream URL.';
             }
             self._emit('onError', msg);
         });
@@ -186,11 +200,13 @@
     AVPlayEngine.prototype._buildFallbackTracks = function () {
         this.audioTracks = [{ index: 0, label: 'Track 1 (Default Audio)' }];
         this.activeAudioIdx = 0;
-        this.subtitleTracks = [{ kind: 'off', index: -1, label: 'Subtitles Off' }];
+        var subs = [{ kind: 'off', index: -1, label: 'Subtitles Off' }];
         if (this.externalCues.length > 0) {
-            this.subtitleTracks.push({ kind: 'external', index: 0, label: 'External SRT/VTT (' + this.externalCues.length + ' cues)' });
+            subs.push({ kind: 'external', index: 0, label: 'External SRT/VTT (' + this.externalCues.length + ' cues)' });
+            this.subtitleTracks = subs;
             this.activeSubtitleIdx = 1;
         } else {
+            this.subtitleTracks = subs;
             this.activeSubtitleIdx = 0;
         }
     };
@@ -220,7 +236,6 @@
     AVPlayEngine.prototype.loadExternalSubtitleText = function (rawText, label) {
         var cues = parseSubtitlesText(rawText);
         this.externalCues = cues;
-        // Remove previous external entry if present
         var filtered = [];
         for (var i = 0; i < this.subtitleTracks.length; i++) {
             if (this.subtitleTracks[i].kind !== 'external') {
@@ -238,7 +253,7 @@
             });
             this.subtitleTracks = filtered;
             this.activeSubtitleIdx = filtered.length - 1;
-            if (this.useHardware) {
+            if (this.activeBackend === 'avplay' && this.useHardware) {
                 try { global.webapis.avplay.setSilentSubtitle(true); } catch (e) {}
             }
         }
@@ -247,6 +262,7 @@
 
     AVPlayEngine.prototype.releaseHardware = function () {
         this.state = 'NONE';
+        this.currentUrl = '';
         this.lastRenderedSubText = '';
         this._emit('onSubtitleText', '');
 
@@ -267,10 +283,81 @@
         if (this.videoEl) {
             try {
                 this.videoEl.pause();
+                if (this.videoEl.srcObject) {
+                    this.videoEl.srcObject = null;
+                }
                 this.videoEl.removeAttribute('src');
                 this.videoEl.load();
+                this.videoEl.style.display = 'none';
             } catch (e) {}
         }
+    };
+
+    /* Live WebRTC MediaStream playback from Phone */
+    AVPlayEngine.prototype.playMediaStream = function (mediaStream) {
+        var self = this;
+        this.releaseHardware();
+        this.activeBackend = 'webrtc';
+        this.currentUrl = 'webrtc://phone-live';
+        this.currentTimeMs = 0;
+        this.durationMs = 0;
+        this.state = 'LOADING';
+        this._buildFallbackTracks();
+        this._emit('onStateChange', 'LOADING');
+
+        if (!this.videoEl) return;
+        this.videoEl.style.display = 'block';
+        this.videoEl.style.objectFit = DISPLAY_MODES[this.displayModeIdx].css;
+        this.videoEl.srcObject = mediaStream;
+        this.videoEl.muted = false;
+
+        var p = this.videoEl.play();
+        if (p && typeof p.then === 'function') {
+            p.then(function () {
+                self.state = 'PLAYING';
+                self._emit('onBufferComplete');
+                self._emit('onStateChange', 'PLAYING');
+            }).catch(function (err) {
+                self._emit('onError', 'WebRTC stream playback blocked: ' + (err && err.message ? err.message : err));
+            });
+        }
+    };
+
+    AVPlayEngine.prototype._openViaHtml5 = function (url, resumeMs) {
+        var self = this;
+        if (!this.videoEl) return;
+        this.activeBackend = 'html5';
+        this.pendingResumeMs = resumeMs || 0;
+        this.videoEl.style.display = 'block';
+        this.videoEl.style.objectFit = DISPLAY_MODES[this.displayModeIdx].css;
+        if (this.videoEl.srcObject) {
+            this.videoEl.srcObject = null;
+        }
+        this.videoEl.src = url;
+        this.videoEl.playbackRate = 1.0;
+
+        var playPromise = this.videoEl.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+            playPromise.catch(function (err) {
+                if (self.state === 'NONE') return;
+                self.state = 'ERROR';
+                self._emit('onError', err && err.message ? err.message : 'Stream failed to start.');
+            });
+        }
+    };
+
+    AVPlayEngine.prototype._tryFallbackToHtml5 = function (url, resumeMs, reason) {
+        if (this.triedHtml5Fallback || !/^https?:\/\//i.test(url)) {
+            this.state = 'ERROR';
+            this._emit('onError', reason);
+            return;
+        }
+        this.triedHtml5Fallback = true;
+        // Release AVPlay cleanly before switching to HTML5 <video>
+        if (this.useHardware && global.webapis && global.webapis.avplay) {
+            try { global.webapis.avplay.close(); } catch (e) {}
+        }
+        this._openViaHtml5(url, resumeMs);
     };
 
     AVPlayEngine.prototype.openAndPlay = function (url, options) {
@@ -286,6 +373,7 @@
         this.speedIdx = 1;
         this.subtitleOffsetMs = 0;
         this.externalCues = [];
+        this.triedHtml5Fallback = false;
         this.audioTracks = [{ index: 0, label: 'Default Audio' }];
         this.activeAudioIdx = 0;
         this.subtitleTracks = [{ kind: 'off', index: -1, label: 'Subtitles Off' }];
@@ -295,33 +383,18 @@
         this._emit('onBufferStart');
 
         if (options.subtitleText) {
-            this.loadExternalSubtitleText(options.subtitleText, options.subtitleLabel || 'Sidecar SRT');
+            this.loadExternalSubtitleText(options.subtitleText, options.subtitleLabel || 'External Sub');
         }
 
-        if (!this.useHardware) {
-            if (!this.videoEl) return;
-            this.videoEl.style.display = 'block';
-            this.videoEl.src = url;
-            this.videoEl.playbackRate = 1.0;
-            var playPromise = this.videoEl.play();
-            if (playPromise && typeof playPromise.then === 'function') {
-                playPromise.then(function () {
-                    if (resumeMs > 1000) {
-                        try { self.videoEl.currentTime = resumeMs / 1000; } catch (e) {}
-                    }
-                }).catch(function (err) {
-                    self.state = 'ERROR';
-                    self._emit('onError', err && err.message ? err.message : 'Playback blocked or unsupported format.');
-                });
-            }
+        // Route browser blob: URLs (from Phone Wi-Fi File Beam) or non-AVPlay environments directly to HTML5
+        var mustUseHtml5 = !this.useHardware || options.forceHtml5 || /^blob:/i.test(url);
+        if (mustUseHtml5) {
+            this._openViaHtml5(url, resumeMs);
             return;
         }
 
         // Hardware Samsung AVPlay Pipeline
-        if (this.videoEl) {
-            this.videoEl.style.display = 'none';
-        }
-
+        this.activeBackend = 'avplay';
         var avplay = global.webapis.avplay;
         var targetUri = url;
         if (/^file:\/\//i.test(targetUri)) {
@@ -332,7 +405,6 @@
             try {
                 avplay.open(targetUri);
             } catch (openFirstErr) {
-                // Retry with unmodified URI on firmwares expecting full URI scheme
                 avplay.open(url);
             }
 
@@ -370,12 +442,16 @@
                     self._emit('onEnded');
                 },
                 onerror: function (eventType) {
-                    self.state = 'ERROR';
-                    self._emit('onError', 'Samsung AVPlay Hardware Error: ' + eventType);
+                    // If AVPlay fails at start on an HTTP/HTTPS stream, automatically fail over to HTML5 <video>
+                    if (self.currentTimeMs < 1000) {
+                        self._tryFallbackToHtml5(url, resumeMs, 'Samsung AVPlay Error: ' + eventType);
+                    } else {
+                        self.state = 'ERROR';
+                        self._emit('onError', 'Samsung AVPlay Error: ' + eventType);
+                    }
                 }
             });
 
-            // Always 1920x1080 logical coordinate space per Samsung AVPlay specification
             try {
                 avplay.setDisplayRect(0, 0, 1920, 1080);
             } catch (rectErr) {
@@ -386,21 +462,16 @@
                 avplay.setDisplayMethod(DISPLAY_MODES[this.displayModeIdx].id);
             } catch (e) {}
 
-            // Enable 4K UHD hardware scaler only if panel supports UHD
             if (global.TizenBridge && global.TizenBridge.isUhdSupported) {
-                try {
-                    avplay.setStreamingProperty('SET_MODE_4K', 'TRUE');
-                } catch (e) {}
+                try { avplay.setStreamingProperty('SET_MODE_4K', 'TRUE'); } catch (e) {}
             }
 
-            // Configure adaptive streaming for HLS/DASH automatically
             if (/\.(m3u8|mpd)(\?|$)/i.test(url)) {
                 try {
                     avplay.setStreamingProperty('ADAPTIVE_INFO', 'BITRATES=5000~40000000|STARTBITRATE=HIGHEST');
                 } catch (e) {}
             }
 
-            // Apply Zero-Lag / High-Bitrate buffer profile
             var prof = this.getBufferProfileInfo();
             try {
                 avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', prof.playSec);
@@ -408,7 +479,7 @@
             } catch (e) {}
 
             avplay.prepareAsync(function () {
-                if (self.state === 'NONE') return; // Cancelled while preparing
+                if (self.state === 'NONE') return;
                 self.durationMs = avplay.getDuration() || 0;
                 self._inspectHardwareTracks();
 
@@ -427,16 +498,13 @@
                         engine: 'Samsung AVPlay Hardware'
                     });
                 } catch (playErr) {
-                    self.state = 'ERROR';
-                    self._emit('onError', 'AVPlay start error: ' + (playErr.message || playErr));
+                    self._tryFallbackToHtml5(url, resumeMs, 'AVPlay start error: ' + (playErr.message || playErr));
                 }
             }, function (prepErr) {
-                self.state = 'ERROR';
-                self._emit('onError', 'Unable to decode media stream (' + (prepErr && prepErr.name ? prepErr.name : prepErr) + ').');
+                self._tryFallbackToHtml5(url, resumeMs, 'Unable to decode via AVPlay (' + (prepErr && prepErr.name ? prepErr.name : prepErr) + ')');
             });
         } catch (err) {
-            this.state = 'ERROR';
-            this._emit('onError', 'AVPlay open failed: ' + (err && err.message ? err.message : err));
+            this._tryFallbackToHtml5(url, resumeMs, 'AVPlay open failed: ' + (err && err.message ? err.message : err));
         }
     };
 
@@ -515,7 +583,7 @@
     };
 
     AVPlayEngine.prototype.play = function () {
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             try {
                 var st = global.webapis.avplay.getState();
                 if (st === 'PAUSED' || st === 'READY') {
@@ -530,7 +598,7 @@
     };
 
     AVPlayEngine.prototype.pause = function () {
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             try {
                 if (global.webapis.avplay.getState() === 'PLAYING') {
                     global.webapis.avplay.pause();
@@ -543,31 +611,42 @@
         }
     };
 
+    AVPlayEngine.prototype.seekToMs = function (targetMs) {
+        if (this.durationMs <= 0) return;
+        var clamped = Math.max(0, Math.min(this.durationMs - 1000, targetMs));
+        if (this.activeBackend === 'avplay' && this.useHardware) {
+            try {
+                global.webapis.avplay.seekTo(clamped);
+                this.currentTimeMs = clamped;
+                this._emit('onTimeUpdate', this.currentTimeMs, this.durationMs);
+            } catch (e) {}
+        } else if (this.videoEl && this.activeBackend === 'html5') {
+            try {
+                this.videoEl.currentTime = clamped / 1000;
+                this.currentTimeMs = clamped;
+                this._emit('onTimeUpdate', this.currentTimeMs, this.durationMs);
+            } catch (e) {}
+        }
+    };
+
     AVPlayEngine.prototype.seekRelative = function (deltaMs) {
         if (this.durationMs <= 0) return;
         var target = Math.max(0, Math.min(this.durationMs - 1000, this.currentTimeMs + deltaMs));
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             try {
                 var avplay = global.webapis.avplay;
                 var st = avplay.getState();
                 if (st === 'PLAYING' || st === 'PAUSED' || st === 'READY') {
-                    if (deltaMs > 0) {
-                        avplay.jumpForward(Math.abs(deltaMs));
-                    } else {
-                        avplay.jumpBackward(Math.abs(deltaMs));
-                    }
+                    if (deltaMs > 0) avplay.jumpForward(Math.abs(deltaMs));
+                    else avplay.jumpBackward(Math.abs(deltaMs));
                     this.currentTimeMs = target;
                     this._emit('onTimeUpdate', this.currentTimeMs, this.durationMs);
                 }
             } catch (e) {
-                try { global.webapis.avplay.seekTo(target); } catch (ignore) {}
+                this.seekToMs(target);
             }
-        } else if (this.videoEl) {
-            try {
-                this.videoEl.currentTime = target / 1000;
-                this.currentTimeMs = target;
-                this._emit('onTimeUpdate', this.currentTimeMs, this.durationMs);
-            } catch (e) {}
+        } else {
+            this.seekToMs(target);
         }
     };
 
@@ -577,10 +656,8 @@
         }
         this.activeAudioIdx = (this.activeAudioIdx + 1) % this.audioTracks.length;
         var chosen = this.audioTracks[this.activeAudioIdx];
-        if (this.useHardware) {
-            try {
-                global.webapis.avplay.setSelectTrack('AUDIO', chosen.index);
-            } catch (e) {}
+        if (this.activeBackend === 'avplay' && this.useHardware) {
+            try { global.webapis.avplay.setSelectTrack('AUDIO', chosen.index); } catch (e) {}
         }
         return chosen.label;
     };
@@ -594,7 +671,7 @@
         this.lastRenderedSubText = '';
         this._emit('onSubtitleText', '');
 
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             var avplay = global.webapis.avplay;
             try {
                 if (chosen.kind === 'off' || chosen.kind === 'external') {
@@ -610,12 +687,10 @@
 
     AVPlayEngine.prototype.adjustSubtitleOffset = function (deltaMs) {
         this.subtitleOffsetMs += deltaMs;
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             var chosen = this.subtitleTracks[this.activeSubtitleIdx];
             if (chosen && chosen.kind === 'embedded') {
-                try {
-                    global.webapis.avplay.setSubtitlePosition(this.subtitleOffsetMs);
-                } catch (e) {}
+                try { global.webapis.avplay.setSubtitlePosition(this.subtitleOffsetMs); } catch (e) {}
             }
         }
         return this.subtitleOffsetMs;
@@ -624,10 +699,8 @@
     AVPlayEngine.prototype.cycleDisplayMode = function () {
         this.displayModeIdx = (this.displayModeIdx + 1) % DISPLAY_MODES.length;
         var mode = DISPLAY_MODES[this.displayModeIdx];
-        if (this.useHardware) {
-            try {
-                global.webapis.avplay.setDisplayMethod(mode.id);
-            } catch (e) {}
+        if (this.activeBackend === 'avplay' && this.useHardware) {
+            try { global.webapis.avplay.setDisplayMethod(mode.id); } catch (e) {}
         } else if (this.videoEl) {
             this.videoEl.style.objectFit = mode.css;
         }
@@ -635,14 +708,13 @@
     };
 
     AVPlayEngine.prototype.cycleSpeed = function () {
+        if (this.activeBackend === 'webrtc') return '1.0x (Live)';
         this.speedIdx = (this.speedIdx + 1) % PLAYBACK_SPEEDS.length;
         var spd = PLAYBACK_SPEEDS[this.speedIdx];
-        if (this.useHardware) {
+        if (this.activeBackend === 'avplay' && this.useHardware) {
             try {
-                // Samsung AVPlay setSpeed supports integer multipliers (1, 2, etc.); guard fractional speeds
                 global.webapis.avplay.setSpeed(spd);
             } catch (e) {
-                // Fallback to 1x or 2x if firmware rejects fractional speed
                 spd = spd > 1 ? 2 : 1;
                 this.speedIdx = PLAYBACK_SPEEDS.indexOf(spd);
                 try { global.webapis.avplay.setSpeed(spd); } catch (ignore) {}

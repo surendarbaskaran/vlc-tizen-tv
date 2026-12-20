@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="description" content="Zero-lag hardware-accelerated VLC Media Player for Samsung Tizen Smart TVs">
+    <meta name="description" content="Zero-lag hardware-accelerated VLC Media Player with Phone Cast for Samsung Tizen Smart TVs">
     <title>VLC Media Player for Samsung Tizen TV</title>
     <link rel="stylesheet" href="css/style.css">
     <!-- Samsung Tizen Native Product API (AVPlay & ProductInfo) -->
@@ -12,7 +12,7 @@
 <body>
     <!-- Samsung SoC Hardware Video Plane -->
     <object id="av-player" type="application/avplayer"></object>
-    <!-- Fallback HTML5 Video Plane (Simulator / Desktop Preview) -->
+    <!-- Fallback HTML5 & WebRTC Video Plane -->
     <video id="html5-player" playsinline preload="metadata"></video>
 
     <!-- Main 10-Foot TV Interface -->
@@ -27,12 +27,16 @@
                 </svg>
                 <div>
                     <div class="brand-title">VLC TV</div>
-                    <div class="brand-sub">Tizen Hardware Edition</div>
+                    <div class="brand-sub">Tizen Cast Edition</div>
                 </div>
             </div>
 
             <nav class="nav-list" id="rail-nav">
-                <button type="button" id="nav-home" class="nav-btn tv-focusable active-tab" data-view="pane-home">
+                <button type="button" id="nav-cast" class="nav-btn tv-focusable active-tab" data-view="pane-cast">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                    <span>Phone Cast</span>
+                </button>
+                <button type="button" id="nav-home" class="nav-btn tv-focusable" data-view="pane-home">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     <span>Quick Play</span>
                 </button>
@@ -56,21 +60,61 @@
 
             <div class="rail-footer">
                 <div class="hw-pill">
-                    <span class="hw-dot" id="engine-status-dot"></span>
-                    <span id="rail-engine-name">Detecting Decoder...</span>
+                    <span class="hw-dot" id="cast-rail-dot"></span>
+                    <span id="cast-rail-status">Cast Room: ---</span>
                 </div>
+                <div id="rail-engine-name">Detecting Decoder...</div>
                 <div id="rail-buffer-mode">Buffer: Balanced HD (3s)</div>
             </div>
         </aside>
 
         <main class="content-stage">
             <header class="stage-topbar">
-                <h1 class="stage-heading" id="stage-title">Quick Play &amp; Recent Media</h1>
+                <h1 class="stage-heading" id="stage-title">Stream From Your Phone (Android &amp; iPhone)</h1>
                 <div class="stage-hint">D-Pad: Navigate · OK: Select · Return: Back</div>
             </header>
 
+            <!-- PANE 0: PHONE CAST (ANDROID & IPHONE STREAMING) -->
+            <section id="pane-cast" class="view-pane active-pane">
+                <div class="cast-hero">
+                    <div class="qr-frame" id="cast-qr-box" aria-label="Phone Pairing QR Code"></div>
+                    <div>
+                        <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
+                            <span class="section-label" style="margin-bottom:0;">TV Pairing Room Code</span>
+                            <span class="media-badge" id="cast-live-badge">Connecting...</span>
+                        </div>
+                        <div class="cast-code-display" id="cast-room-code">------</div>
+                        <div class="cast-steps-list">
+                            <div><strong>1. Scan the QR code</strong> with your Android or iPhone camera (no app install required).</div>
+                            <div><strong>2. Pick any video on your phone</strong> (Gallery/Downloads) to stream live over local Wi-Fi, or paste any stream/M3U link.</div>
+                            <div><strong>3. Control playback &amp; subtitles</strong> directly from your phone screen or Samsung TV remote.</div>
+                        </div>
+                        <div style="margin-top:0.85rem;font-size:0.82rem;color:var(--text-muted);font-family:monospace;" id="cast-short-url">
+                            https://surendarbaskaran.github.io/vlc-tizen-tv/cast/
+                        </div>
+                        <div style="display:flex;gap:0.65rem;flex-wrap:wrap;margin-top:0.9rem;">
+                            <button type="button" id="btn-new-cast-code" class="tv-btn tv-focusable">Generate New 6-Digit Code</button>
+                            <button type="button" id="btn-goto-quickplay" class="tv-btn tv-btn-primary tv-focusable">Test Sample Video on TV</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-grid">
+                    <div class="stat-box">
+                        <span class="stat-k">Local Phone Files</span>
+                        <span class="stat-v" style="font-size:0.98rem;">Direct Wi-Fi WebRTC &amp; Original File Beam</span>
+                        <span class="list-sub">Streams local phone MP4, MKV, MOV, WebM &amp; MP3 over home Wi-Fi with zero cloud upload</span>
+                    </div>
+                    <div class="stat-box">
+                        <span class="stat-k">Web &amp; IPTV Links</span>
+                        <span class="stat-v" style="font-size:0.98rem;">Hardware 4K AVPlay Direct Stream</span>
+                        <span class="list-sub">Beam HLS .m3u8, MP4, MKV, M3U playlists &amp; .SRT subtitles — keeps playing even with phone locked</span>
+                    </div>
+                </div>
+            </section>
+
             <!-- PANE 1: QUICK PLAY & RECENT -->
-            <section id="pane-home" class="view-pane active-pane">
+            <section id="pane-home" class="view-pane">
                 <div>
                     <div class="section-label">Verified Hardware Test Streams (Instant Playback)</div>
                     <div class="media-grid" id="sample-streams-grid"></div>
@@ -241,6 +285,8 @@
 
     <script type="text/javascript" src="js/tizen-bridge.js"></script>
     <script type="text/javascript" src="js/avplay-engine.js"></script>
+    <script type="text/javascript" src="js/qrcode-lite.js"></script>
+    <script type="text/javascript" src="js/phone-cast.js"></script>
     <script type="text/javascript" src="js/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Cast local phone videos, online streams, M3U playlists, and subtitles directly to VLC TV on Samsung Tizen OS.">
+  <meta name="theme-color" content="#0b0d12">
+  <link rel="manifest" href="./manifest.json">
+  <title>VLC TV Phone Cast &amp; Remote</title>
+  <style>
+    :root {
+      --bg-base: #0b0d12;
+      --bg-card: #131822;
+      --bg-elevated: #1b2230;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text-primary: #f3f5f9;
+      --text-secondary: #a5b0c2;
+      --text-muted: #6f7a8e;
+      --amber: #ff8800;
+      --amber-bright: #ffa133;
+      --amber-tint: rgba(255, 136, 0, 0.14);
+      --ok: #2ac769;
+      --warn: #f5ba18;
+      --err: #f05252;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      padding: 14px 14px 42px;
+    }
+
+    .wrap {
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand svg { width: 30px; height: 30px; flex-shrink: 0; }
+    .brand h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+    .brand p { font-size: 0.74rem; color: var(--amber); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 99px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .dot.online { background: var(--ok); }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .card-tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--amber-tint);
+      color: var(--amber-bright);
+    }
+
+    .hint {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input[type="text"], input[type="url"] {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    input[type="text"]:focus, input[type="url"]:focus {
+      border-color: var(--amber);
+    }
+
+    .room-input {
+      font-family: monospace;
+      font-size: 1.1rem !important;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-align: center;
+      max-width: 150px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: opacity 100ms ease, transform 80ms ease;
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #0b0d12;
+      font-weight: 700;
+    }
+
+    .btn-full { width: 100%; }
+
+    .file-drop {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 16px 12px;
+      border: 1.5px dashed var(--border-strong);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.02);
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .file-drop strong { color: var(--amber-bright); font-size: 0.92rem; }
+    .file-drop span { font-size: 0.76rem; color: var(--text-muted); }
+    .file-drop input { display: none; }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--bg-base);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .mode-opt {
+      padding: 8px 6px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mode-opt.active {
+      background: var(--bg-elevated);
+      color: var(--amber-bright);
+    }
+
+    #local-preview-box {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    #local-video {
+      width: 100%;
+      max-height: 210px;
+      background: #000;
+      border-radius: 10px;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: var(--bg-base);
+      border-radius: 99px;
+      overflow: hidden;
+      display: none;
+    }
+    .progress-bar > div {
+      height: 100%;
+      width: 0%;
+      background: var(--amber);
+      transition: width 120ms linear;
+    }
+
+    .remote-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .remote-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .scrubber-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .scrubber-times {
+      display: flex;
+      justify-content: space-between;
+      font-family: monospace;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1a2130;
+      border: 1px solid var(--amber);
+      color: var(--text-primary);
+      padding: 9px 15px;
+      border-radius: 99px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      z-index: 90;
+      display: none;
+      max-width: 92vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M10 52L14 46H50L54 52C54.6 53 53.9 54 52.7 54H11.3C10.1 54 9.4 53 10 52Z" fill="#E67300"/>
+          <path d="M27.5 10C28.1 8.2 35.9 8.2 36.5 10L48 46H16L27.5 10Z" fill="#FF8800"/>
+          <path d="M23.6 22H40.4L42.6 29H21.4L23.6 22Z" fill="#F4F6FA"/>
+          <path d="M19.2 36H44.8L46.7 42H17.3L19.2 36Z" fill="#F4F6FA"/>
+        </svg>
+        <div>
+          <h1>VLC TV Cast</h1>
+          <p id="tv-model-label">Samsung Tizen Receiver</p>
+        </div>
+      </div>
+      <div class="status-pill">
+        <span class="dot" id="conn-dot"></span>
+        <span id="conn-text">Pairing...</span>
+      </div>
+    </header>
+
+    <!-- TV Pairing Room Code -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">1. TV Pairing Code</span>
+        <span class="card-tag">Auto-Saved</span>
+      </div>
+      <div class="row">
+        <input id="input-room" type="text" inputmode="numeric" maxlength="7" class="room-input" placeholder="123456">
+        <button id="btn-pair" type="button" class="btn btn-primary" style="flex:1;">Connect to Samsung TV</button>
+      </div>
+      <p class="hint">Open <strong>VLC TV → Phone Cast</strong> on your Samsung TV to see your 6-digit code or scan its QR code.</p>
+    </section>
+
+    <!-- Cast Local Phone Video / Audio File -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">2. Stream Video File From Phone</span>
+        <span class="card-tag">Local Wi-Fi</span>
+      </div>
+
+      <div class="mode-switch" role="tablist">
+        <button type="button" id="mode-live" class="mode-opt active">Instant Live Stream</button>
+        <button type="button" id="mode-beam" class="mode-opt">Original File Beam (iOS/HD)</button>
+      </div>
+
+      <label class="file-drop" id="file-picker-label">
+        <input id="input-local-file" type="file" accept="video/*,audio/*,.mkv,.mp4,.mov,.webm,.avi,.mp3,.flac,.m4a">
+        <strong id="picked-file-name">Tap to Pick Video or Movie From Phone</strong>
+        <span>MP4, MKV, MOV, WebM, MP3, FLAC · Streams over local Wi-Fi</span>
+      </label>
+
+      <div class="progress-bar" id="beam-progress-wrap"><div id="beam-progress-fill"></div></div>
+
+      <div id="local-preview-box">
+        <video id="local-video" controls playsinline></video>
+        <p class="hint" id="local-stream-hint">Playing on phone &amp; streaming live to Samsung TV via local Wi-Fi WebRTC.</p>
+      </div>
+
+      <button id="btn-cast-file" type="button" class="btn btn-primary btn-full">Cast Selected Phone Video to TV</button>
+    </section>
+
+    <!-- Cast Direct Web URL / HLS / IPTV M3U -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">3. Cast Stream URL or M3U Link</span>
+        <span class="card-tag">4K Hardware AVPlay</span>
+      </div>
+      <input id="input-cast-url" type="url" placeholder="Paste .mp4, .mkv, .m3u8, .m3u, or LAN http:// link">
+      <div class="row">
+        <button id="btn-cast-url" type="button" class="btn btn-primary" style="flex:1;">Play URL on TV</button>
+        <button id="btn-paste-url" type="button" class="btn">Paste</button>
+      </div>
+      <div class="row" style="flex-wrap:wrap;">
+        <button type="button" class="btn sample-url-btn" style="font-size:0.76rem;padding:7px 10px;" data-title="Big Buck Bunny 1080p" data-url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4">Test 1080p MP4</button>
+        <button type="button" class="btn sample-url-btn" style="font-size:0.76rem;padding:7px 10px;" data-title="Sintel HD Cinema" data-url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4">Test Sintel HD</button>
+        <button type="button" class="btn sample-url-btn" style="font-size:0.76rem;padding:7px 10px;" data-title="Tears of Steel" data-url="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4">Test Sci-Fi HD</button>
+      </div>
+    </section>
+
+    <!-- Live TV Remote & Subtitle Loader -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">4. TV Playback Remote &amp; Subtitles</span>
+        <span class="card-tag" id="tv-state-badge">IDLE</span>
+      </div>
+
+      <div id="now-playing-title" class="hint" style="font-weight:600;color:var(--text-primary);">Nothing playing yet</div>
+
+      <div class="scrubber-wrap">
+        <input id="remote-scrubber" type="range" min="0" max="1000" value="0">
+        <div class="scrubber-times">
+          <span id="time-cur">00:00:00</span>
+          <span id="time-dur">00:00:00</span>
+        </div>
+      </div>
+
+      <div class="remote-grid-3">
+        <button type="button" class="btn cmd-btn" data-cmd="SEEK_REL" data-val="-15000">⏪ -15s</button>
+        <button type="button" class="btn btn-primary cmd-btn" data-cmd="PLAY_PAUSE">⏯ Play/Pause</button>
+        <button type="button" class="btn cmd-btn" data-cmd="SEEK_REL" data-val="15000">+15s ⏩</button>
+      </div>
+
+      <div class="remote-grid-2">
+        <button type="button" class="btn cmd-btn" data-cmd="AUDIO">🔴 Audio Track</button>
+        <button type="button" class="btn cmd-btn" data-cmd="SUBTITLES">🟢 Subtitles</button>
+        <button type="button" class="btn cmd-btn" data-cmd="ASPECT">🟡 Aspect Ratio</button>
+        <button type="button" class="btn cmd-btn" data-cmd="SPEED">🔵 Speed</button>
+      </div>
+
+      <div class="remote-grid-2">
+        <label class="btn" style="cursor:pointer;">
+          <input id="input-sub-file" type="file" accept=".srt,.vtt" style="display:none;">
+          📄 Send .SRT/.VTT
+        </label>
+        <button type="button" class="btn cmd-btn" data-cmd="STOP" style="border-color:rgba(240,82,82,0.4);color:#f98080;">⏹ Stop TV</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var ROOM_KEY = 'vlc_phone_saved_room_v1';
+      var BROKERS = [
+        'wss://broker.hivemq.com:8884/mqtt',
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://test.mosquitto.org:8081/mqtt'
+      ];
+      var ICE_CONFIG = {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+      };
+
+      var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+      var roomCode = '';
+      var brokerIdx = 0;
+      var ws = null;
+      var connected = false;
+      var tvOnline = false;
+      var rxBuf = new Uint8Array(0);
+      var pingTimer = null;
+      var pc = null;
+      var pendingIce = [];
+      var selectedFile = null;
+      var pendingSubText = '';
+      var fileCastMode = isIOS ? 'beam' : 'live'; // Auto-select Original Beam on iOS Safari
+      var lastTvDurationMs = 0;
+      var isDraggingScrubber = false;
+
+      var els = {
+        connDot: document.getElementById('conn-dot'),
+        connText: document.getElementById('conn-text'),
+        tvModel: document.getElementById('tv-model-label'),
+        inputRoom: document.getElementById('input-room'),
+        btnPair: document.getElementById('btn-pair'),
+        modeLive: document.getElementById('mode-live'),
+        modeBeam: document.getElementById('mode-beam'),
+        inputFile: document.getElementById('input-local-file'),
+        pickedName: document.getElementById('picked-file-name'),
+        beamWrap: document.getElementById('beam-progress-wrap'),
+        beamFill: document.getElementById('beam-progress-fill'),
+        previewBox: document.getElementById('local-preview-box'),
+        localVideo: document.getElementById('local-video'),
+        localHint: document.getElementById('local-stream-hint'),
+        btnCastFile: document.getElementById('btn-cast-file'),
+        inputUrl: document.getElementById('input-cast-url'),
+        btnCastUrl: document.getElementById('btn-cast-url'),
+        btnPaste: document.getElementById('btn-paste-url'),
+        tvBadge: document.getElementById('tv-state-badge'),
+        nowPlaying: document.getElementById('now-playing-title'),
+        scrubber: document.getElementById('remote-scrubber'),
+        timeCur: document.getElementById('time-cur'),
+        timeDur: document.getElementById('time-dur'),
+        inputSubFile: document.getElementById('input-sub-file'),
+        toast: document.getElementById('toast')
+      };
+
+      function toast(msg) {
+        els.toast.textContent = msg;
+        els.toast.style.display = 'block';
+        clearTimeout(toast._t);
+        toast._t = setTimeout(function () { els.toast.style.display = 'none'; }, 2800);
+      }
+
+      function fmtTime(ms) {
+        if (!ms || ms < 0 || !isFinite(ms)) return '00:00:00';
+        var s = Math.floor(ms / 1000);
+        var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+        return (h < 10 ? '0' + h : h) + ':' + (m < 10 ? '0' + m : m) + ':' + (sec < 10 ? '0' + sec : sec);
+      }
+
+      function detectPhoneLabel() {
+        var ua = navigator.userAgent || '';
+        if (/iPhone/i.test(ua)) return 'iPhone';
+        if (/iPad/i.test(ua)) return 'iPad';
+        if (/Samsung/i.test(ua)) return 'Samsung Galaxy Phone';
+        if (/Pixel/i.test(ua)) return 'Pixel Phone';
+        if (/Android/i.test(ua)) return 'Android Phone';
+        return 'Phone Browser';
+      }
+
+      /* ---------------- MQTT 3.1.1 Binary Framing ---------------- */
+      var enc = new TextEncoder();
+      var dec = new TextDecoder('utf-8');
+
+      function varLen(len) {
+        var out = [];
+        do {
+          var b = len % 128;
+          len = Math.floor(len / 128);
+          if (len > 0) b |= 0x80;
+          out.push(b);
+        } while (len > 0);
+        return out;
+      }
+
+      function pktConnect(cid) {
+        var id = enc.encode(cid);
+        var vh = [0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x3c];
+        var rem = vh.length + 2 + id.length;
+        var rl = varLen(rem);
+        var buf = new Uint8Array(1 + rl.length + rem);
+        var p = 0;
+        buf[p++] = 0x10;
+        rl.forEach(function (b) { buf[p++] = b; });
+        vh.forEach(function (b) { buf[p++] = b; });
+        buf[p++] = (id.length >> 8) & 0xff;
+        buf[p++] = id.length & 0xff;
+        buf.set(id, p);
+        return buf;
+      }
+
+      function pktSub(topic) {
+        var tb = enc.encode(topic);
+        var rem = 2 + 2 + tb.length + 1;
+        var rl = varLen(rem);
+        var buf = new Uint8Array(1 + rl.length + rem);
+        var p = 0;
+        buf[p++] = 0x82;
+        rl.forEach(function (b) { buf[p++] = b; });
+        buf[p++] = 0; buf[p++] = 1;
+        buf[p++] = (tb.length >> 8) & 0xff;
+        buf[p++] = tb.length & 0xff;
+        buf.set(tb, p);
+        buf[p + tb.length] = 0;
+        return buf;
+      }
+
+      function pktPub(topic, obj) {
+        var tb = enc.encode(topic);
+        var mb = enc.encode(JSON.stringify(obj));
+        var rem = 2 + tb.length + mb.length;
+        var rl = varLen(rem);
+        var buf = new Uint8Array(1 + rl.length + rem);
+        var p = 0;
+        buf[p++] = 0x30;
+        rl.forEach(function (b) { buf[p++] = b; });
+        buf[p++] = (tb.length >> 8) & 0xff;
+        buf[p++] = tb.length & 0xff;
+        buf.set(tb, p);
+        buf.set(mb, p + tb.length);
+        return buf;
+      }
+
+      function sendTv(obj) {
+        if (!connected || !ws || !roomCode) {
+          toast('Connect to your 6-digit TV code first');
+          return false;
+        }
+        ws.send(pktPub('vlctizentv/v1/' + roomCode + '/to_tv', obj));
+        return true;
+      }
+
+      function connectRoom(code) {
+        var clean = String(code || '').replace(/\D/g, '');
+        if (clean.length !== 6) {
+          toast('Enter the 6-digit pairing code shown on your TV');
+          return;
+        }
+        roomCode = clean;
+        els.inputRoom.value = clean.slice(0, 3) + '-' + clean.slice(3);
+        try { localStorage.setItem(ROOM_KEY, clean); } catch (e) {}
+
+        if (ws) {
+          try { ws.onclose = null; ws.close(); } catch (e) {}
+          ws = null;
+        }
+        connected = false;
+        tvOnline = false;
+        rxBuf = new Uint8Array(0);
+        els.connDot.classList.remove('online');
+        els.connText.textContent = 'Connecting...';
+
+        var url = BROKERS[brokerIdx];
+        var sock = new WebSocket(url, 'mqtt');
+        sock.binaryType = 'arraybuffer';
+        ws = sock;
+
+        var timer = setTimeout(function () {
+          if (!connected && ws === sock) {
+            try { sock.close(); } catch (e) {}
+          }
+        }, 5000);
+
+        sock.onopen = function () {
+          sock.send(pktConnect('vlcphone_' + roomCode + '_' + Math.random().toString(36).slice(2, 7)));
+        };
+
+        sock.onmessage = function (ev) {
+          var chunk = new Uint8Array(ev.data);
+          var m = new Uint8Array(rxBuf.length + chunk.length);
+          m.set(rxBuf, 0);
+          m.set(chunk, rxBuf.length);
+
+          var off = 0;
+          while (off < m.length) {
+            var hdr = m[off];
+            var mult = 1, rem = 0, i = off + 1, ok = false;
+            while (i < m.length) {
+              var b = m[i++];
+              rem += (b & 0x7f) * mult;
+              if ((b & 0x80) === 0) { ok = true; break; }
+              mult *= 128;
+            }
+            if (!ok || i + rem > m.length) break;
+            var type = hdr >> 4;
+            if (type === 2) {
+              clearTimeout(timer);
+              connected = true;
+              sock.send(pktSub('vlctizentv/v1/' + roomCode + '/to_phone'));
+              els.connText.textContent = 'Waiting for TV...';
+              sendTv({ type: 'HELLO_PHONE', device: detectPhoneLabel() });
+              clearInterval(pingTimer);
+              pingTimer = setInterval(function () {
+                if (connected && ws) ws.send(new Uint8Array([0xc0, 0x00]));
+              }, 22000);
+            } else if (type === 3) {
+              var tLen = (m[i] << 8) | m[i + 1];
+              var ps = i + 2 + tLen + (((hdr >> 1) & 3) > 0 ? 2 : 0);
+              var pe = i + rem;
+              if (pe >= ps) handleTvMessage(dec.decode(m.subarray(ps, pe)));
+            }
+            off = i + rem;
+          }
+          rxBuf = m.subarray(off);
+        };
+
+        sock.onclose = function () {
+          clearTimeout(timer);
+          connected = false;
+          els.connDot.classList.remove('online');
+          els.connText.textContent = 'Reconnecting...';
+          brokerIdx = (brokerIdx + 1) % BROKERS.length;
+          setTimeout(function () {
+            if (roomCode === clean) connectRoom(clean);
+          }, 1600);
+        };
+      }
+
+      function handleTvMessage(raw) {
+        var msg;
+        try { msg = JSON.parse(raw); } catch (e) { return; }
+        if (!msg || !msg.type) return;
+
+        if (msg.type === 'HELLO_TV') {
+          tvOnline = true;
+          els.connDot.classList.add('online');
+          els.connText.textContent = 'TV Connected';
+          if (msg.model) els.tvModel.textContent = msg.model;
+          toast('Paired with ' + (msg.model || 'Samsung TV'));
+        } else if (msg.type === 'TV_STATE') {
+          els.connDot.classList.add('online');
+          els.connText.textContent = 'TV Connected';
+          els.tvBadge.textContent = msg.state || 'PLAYING';
+          if (msg.title) els.nowPlaying.textContent = msg.title;
+          lastTvDurationMs = msg.durationMs || 0;
+          els.timeCur.textContent = fmtTime(msg.currentTimeMs || 0);
+          els.timeDur.textContent = lastTvDurationMs > 0 ? fmtTime(lastTvDurationMs) : 'LIVE';
+          if (!isDraggingScrubber && lastTvDurationMs > 0) {
+            els.scrubber.value = Math.round(((msg.currentTimeMs || 0) / lastTvDurationMs) * 1000);
+          }
+        } else if (msg.type === 'WEBRTC_ANSWER' && pc) {
+          pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).then(function () {
+            pendingIce.forEach(function (c) { try { pc.addIceCandidate(c); } catch (e) {} });
+            pendingIce = [];
+          });
+        } else if (msg.type === 'WEBRTC_ICE') {
+          var cand = new RTCIceCandidate(msg.candidate);
+          if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+            try { pc.addIceCandidate(cand); } catch (e) {}
+          } else {
+            pendingIce.push(cand);
+          }
+        } else if (msg.type === 'BEAM_COMPLETE') {
+          els.beamFill.style.width = '100%';
+          toast('Playing original file on Samsung TV!');
+          setTimeout(function () { els.beamWrap.style.display = 'none'; }, 1500);
+        } else if (msg.type === 'TV_ERROR') {
+          toast(msg.error || 'TV playback error');
+        }
+      }
+
+      /* ---------------- Mode Switch (Live Stream vs Original Beam) ---------------- */
+      function updateModeUi(mode) {
+        fileCastMode = mode;
+        els.modeLive.classList.toggle('active', mode === 'live');
+        els.modeBeam.classList.toggle('active', mode === 'beam');
+      }
+      updateModeUi(fileCastMode);
+
+      els.modeLive.addEventListener('click', function () {
+        if (isIOS) {
+          toast('iPhone Safari uses Original File Beam mode for full HD quality');
+          updateModeUi('beam');
+          return;
+        }
+        updateModeUi('live');
+      });
+      els.modeBeam.addEventListener('click', function () { updateModeUi('beam'); });
+
+      /* ---------------- Local Phone Video Casting (WebRTC) ---------------- */
+      function closePeer() {
+        pendingIce = [];
+        if (pc) {
+          try { pc.close(); } catch (e) {}
+          pc = null;
+        }
+      }
+
+      els.inputFile.addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        selectedFile = f;
+        var mb = (f.size / (1024 * 1024)).toFixed(1);
+        els.pickedName.textContent = f.name + ' (' + mb + ' MB)';
+      });
+
+      els.btnCastFile.addEventListener('click', function () {
+        if (!selectedFile) {
+          els.inputFile.click();
+          return;
+        }
+        if (!connected) {
+          toast('Connect to your Samsung TV code first');
+          return;
+        }
+
+        var canCapture = typeof els.localVideo.captureStream === 'function' ||
+                         typeof els.localVideo.mozCaptureStream === 'function';
+
+        if (fileCastMode === 'live' && canCapture) {
+          startLiveCaptureWebRtc(selectedFile);
+        } else {
+          startDataChannelFileBeam(selectedFile);
+        }
+      });
+
+      function startLiveCaptureWebRtc(file) {
+        closePeer();
+        var objUrl = URL.createObjectURL(file);
+        els.previewBox.style.display = 'flex';
+        els.localVideo.src = objUrl;
+        els.localVideo.muted = false;
+
+        els.localVideo.play().then(function () {
+          var stream = els.localVideo.captureStream ? els.localVideo.captureStream() : els.localVideo.mozCaptureStream();
+          pc = new RTCPeerConnection(ICE_CONFIG);
+          pc.onicecandidate = function (ev) {
+            if (ev.candidate) sendTv({ type: 'WEBRTC_ICE', candidate: ev.candidate });
+          };
+          stream.getTracks().forEach(function (track) {
+            pc.addTrack(track, stream);
+          });
+          return pc.createOffer();
+        }).then(function (offer) {
+          return pc.setLocalDescription(offer);
+        }).then(function () {
+          sendTv({ type: 'WEBRTC_OFFER', title: file.name, sdp: pc.localDescription });
+          toast('Streaming live to Samsung TV over Wi-Fi!');
+        }).catch(function () {
+          toast('Switching to Original File Wi-Fi Beam...');
+          startDataChannelFileBeam(file);
+        });
+      }
+
+      function startDataChannelFileBeam(file) {
+        closePeer();
+        els.previewBox.style.display = 'none';
+        els.beamWrap.style.display = 'block';
+        els.beamFill.style.width = '2%';
+
+        pc = new RTCPeerConnection(ICE_CONFIG);
+        pc.onicecandidate = function (ev) {
+          if (ev.candidate) sendTv({ type: 'WEBRTC_ICE', candidate: ev.candidate });
+        };
+
+        var dc = pc.createDataChannel('filebeam', { ordered: true });
+        dc.binaryType = 'arraybuffer';
+        dc.bufferedAmountLowThreshold = 256 * 1024;
+
+        dc.onopen = function () {
+          dc.send(JSON.stringify({
+            type: 'BEAM_START',
+            name: file.name,
+            mime: file.type || 'video/mp4',
+            size: file.size,
+            subtitleText: pendingSubText || ''
+          }));
+
+          var chunkSize = 64 * 1024;
+          var offset = 0;
+
+          function pumpNext() {
+            while (offset < file.size) {
+              if (dc.bufferedAmount > 1024 * 1024) {
+                dc.onbufferedamountlow = function () {
+                  dc.onbufferedamountlow = null;
+                  pumpNext();
+                };
+                return;
+              }
+              var slice = file.slice(offset, offset + chunkSize);
+              offset += chunkSize;
+              slice.arrayBuffer().then(function (ab) {
+                if (dc.readyState !== 'open') return;
+                dc.send(ab);
+                var pct = Math.min(99, Math.round((offset / file.size) * 100));
+                els.beamFill.style.width = pct + '%';
+                if (offset >= file.size && dc.bufferedAmount === 0) {
+                  dc.send(JSON.stringify({ type: 'BEAM_END' }));
+                }
+              });
+              // Yield briefly per chunk promise so mobile browser stays buttery smooth
+              setTimeout(pumpNext, 0);
+              return;
+            }
+            // Wait for buffered bytes to flush before sending BEAM_END
+            var finishCheck = setInterval(function () {
+              if (dc.readyState !== 'open') { clearInterval(finishCheck); return; }
+              if (dc.bufferedAmount === 0) {
+                clearInterval(finishCheck);
+                dc.send(JSON.stringify({ type: 'BEAM_END' }));
+              }
+            }, 60);
+          }
+          pumpNext();
+        };
+
+        pc.createOffer().then(function (offer) {
+          return pc.setLocalDescription(offer);
+        }).then(function () {
+          sendTv({ type: 'WEBRTC_OFFER', title: file.name, sdp: pc.localDescription });
+          toast('Beaming ' + file.name + ' to TV over local Wi-Fi...');
+        }).catch(function (err) {
+          toast('Beam failed: ' + err.message);
+        });
+      }
+
+      /* ---------------- Direct URL & M3U Casting ---------------- */
+      function extractCleanUrl(input) {
+        var m = String(input || '').match(/https?:\/\/[^\s"'<>]+|rtsp:\/\/[^\s"'<>]+/i);
+        return m ? m[0] : String(input || '').trim();
+      }
+
+      els.btnCastUrl.addEventListener('click', function () {
+        var url = extractCleanUrl(els.inputUrl.value);
+        if (!url) {
+          toast('Paste a video or M3U stream URL first');
+          return;
+        }
+        els.inputUrl.value = url;
+        if (/\.m3u(\?|$)/i.test(url) && !/\.m3u8(\?|$)/i.test(url)) {
+          fetch(url).then(function (r) { return r.text(); }).then(function (txt) {
+            sendTv({ type: 'CAST_M3U', content: txt, title: url.split('/').pop() });
+            toast('Sent M3U Playlist to TV!');
+          }).catch(function () {
+            sendTv({ type: 'CAST_URL', url: url, title: url.split('/').pop() || 'Network Stream' });
+            toast('Sent stream URL to TV!');
+          });
+          return;
+        }
+        if (sendTv({ type: 'CAST_URL', url: url, title: url.split('/').pop() || 'Phone Cast Stream', subtitleText: pendingSubText })) {
+          toast('Casting stream to Samsung TV!');
+        }
+      });
+
+      els.btnPaste.addEventListener('click', function () {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then(function (t) {
+            if (t) els.inputUrl.value = extractCleanUrl(t);
+          }).catch(function () {
+            els.inputUrl.focus();
+            toast('Long-press inside the URL box and tap Paste');
+          });
+        } else {
+          els.inputUrl.focus();
+        }
+      });
+
+      var sampleBtns = document.querySelectorAll('.sample-url-btn');
+      for (var s = 0; s < sampleBtns.length; s++) {
+        sampleBtns[s].addEventListener('click', function () {
+          var u = this.getAttribute('data-url');
+          var t = this.getAttribute('data-title');
+          els.inputUrl.value = u;
+          if (sendTv({ type: 'CAST_URL', url: u, title: t })) {
+            toast('Playing ' + t + ' on TV!');
+          }
+        });
+      }
+
+      /* ---------------- Touchscreen Remote & Live Subtitle Sender ---------------- */
+      var cmdBtns = document.querySelectorAll('.cmd-btn');
+      for (var c = 0; c < cmdBtns.length; c++) {
+        cmdBtns[c].addEventListener('click', function () {
+          var cmd = this.getAttribute('data-cmd');
+          var val = this.getAttribute('data-val');
+          sendTv({ type: 'REMOTE_CMD', cmd: cmd, value: val ? Number(val) : undefined });
+        });
+      }
+
+      els.scrubber.addEventListener('touchstart', function () { isDraggingScrubber = true; }, { passive: true });
+      els.scrubber.addEventListener('mousedown', function () { isDraggingScrubber = true; });
+      els.scrubber.addEventListener('change', function () {
+        isDraggingScrubber = false;
+        if (lastTvDurationMs > 0) {
+          var targetMs = Math.round((Number(this.value) / 1000) * lastTvDurationMs);
+          sendTv({ type: 'REMOTE_CMD', cmd: 'SEEK_TO', value: targetMs });
+        }
+      });
+
+      els.inputSubFile.addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        f.text().then(function (txt) {
+          pendingSubText = txt;
+          if (connected) {
+            sendTv({ type: 'CAST_SUBTITLE', content: txt, label: f.name });
+            toast('Sent subtitles (' + f.name + ') to TV!');
+          } else {
+            toast('Subtitle loaded — will attach on cast');
+          }
+        });
+      });
+
+      /* ---------------- Boot & URL Query Auto-Pairing ---------------- */
+      els.btnPair.addEventListener('click', function () {
+        connectRoom(els.inputRoom.value);
+      });
+
+      var params = new URLSearchParams(window.location.search);
+      var sharedUrl = params.get('url') || params.get('text');
+      if (sharedUrl) {
+        els.inputUrl.value = extractCleanUrl(sharedUrl);
+      }
+
+      var initialRoom = params.get('r') || params.get('room') || '';
+      if (!initialRoom) {
+        try { initialRoom = localStorage.getItem(ROOM_KEY) || ''; } catch (e) {}
+      }
+      if (initialRoom && /^\d{6}$/.test(initialRoom.replace(/\D/g, ''))) {
+        connectRoom(initialRoom);
+      }
+    })();
+  </script>
+</body>
+</html>

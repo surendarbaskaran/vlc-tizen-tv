@@ -1,0 +1,9 @@
+{
+  "name": "VLC TV Phone Cast & Remote",
+  "short_name": "VLC TV Cast",
+  "description": "Cast local phone videos, stream URLs, M3U playlists, and subtitles directly to VLC TV on your Samsung Smart TV.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#ff8800"
+}

@@ -704,3 +704,56 @@ body.playing-mode #player-view {
 #toast-banner.show {
     display: block;
 }
+
+/* Phone Cast QR & Pairing Layout */
+.cast-hero {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 1.75rem;
+    align-items: center;
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: 0.85rem;
+    padding: 1.5rem 1.75rem;
+}
+
+@media (max-width: 760px) {
+    .cast-hero {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: center;
+    }
+}
+
+.qr-frame {
+    padding: 0.75rem;
+    background: #ffffff;
+    border-radius: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.cast-code-display {
+    font-family: monospace;
+    font-size: 2.35rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--vlc-amber-bright);
+    background-color: var(--bg-base);
+    border: 1px solid var(--border-strong);
+    padding: 0.45rem 1.1rem;
+    border-radius: 0.55rem;
+    display: inline-block;
+    margin: 0.35rem 0;
+}
+
+.cast-steps-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    font-size: 0.92rem;
+    color: var(--text-secondary);
+    margin-top: 0.35rem;
+}

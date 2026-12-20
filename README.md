@@ -2,9 +2,18 @@
 
 A lightweight (~31 KB), zero-framework media player built specifically for **Samsung Smart TVs running Tizen OS (2016–2026+ models, Tizen 2.4–10.0)**.
 
-- **Pre-Signed Package (`.wgt`, Tizen SDK CA Signed — `author-signature.xml` + `signature1.xml`):** [`VLC-Tizen-TV-signed.wgt` (37 KB Direct Download)](https://github.com/surendarbaskaran/vlc-tizen-tv/raw/main/dist/VLC-Tizen-TV-signed.wgt)
-- **Unsigned / Re-Signable Package (`.wgt`):** [`VLC-Tizen-TV.wgt` (31 KB Direct Download)](https://github.com/surendarbaskaran/vlc-tizen-tv/raw/main/dist/VLC-Tizen-TV.wgt)
+- **Pre-Signed Package (`.wgt`, Tizen SDK CA Signed — `author-signature.xml` + `signature1.xml`):** [`VLC-Tizen-TV-signed.wgt` (Direct Download)](https://github.com/surendarbaskaran/vlc-tizen-tv/raw/main/dist/VLC-Tizen-TV-signed.wgt)
+- **Unsigned / Re-Signable Package (`.wgt`):** [`VLC-Tizen-TV.wgt` (Direct Download)](https://github.com/surendarbaskaran/vlc-tizen-tv/raw/main/dist/VLC-Tizen-TV.wgt)
+- **Phone Cast Mobile Controller (Android & iPhone):** [`https://surendarbaskaran.github.io/vlc-tizen-tv/cast/`](https://surendarbaskaran.github.io/vlc-tizen-tv/cast/)
 - **Re-Sign with Your TV's DUID in Google Colab:** [`Open Sign_VLC_Tizen_TV_Colab.ipynb in Colab`](https://colab.research.google.com/github/surendarbaskaran/vlc-tizen-tv/blob/main/tools/Sign_VLC_Tizen_TV_Colab.ipynb)
+
+## New in v1.1.0 — Stream Videos Directly From Your Phone (Android & iPhone)
+1. Open **VLC TV** on your Samsung TV — the **Phone Cast** tab displays a **QR code** and a **6-digit pairing code**.
+2. Scan the QR code with your phone camera (no mobile app install needed).
+3. From your phone browser, you can:
+   - **Stream any local video/movie stored on your phone** (Gallery / Files / Downloads) directly over your home Wi-Fi via **LAN WebRTC Live Stream** or **Original-Quality Wi-Fi File Beam**.
+   - **Cast any online video URL, HLS `.m3u8` stream, or IPTV `.m3u` playlist** directly to the TV's 4K hardware `AVPlay` engine (keeps playing even after locking your phone).
+   - **Send `.srt` / `.vtt` subtitle files** from your phone onto a running movie and control Play/Pause, Seek, Audio Tracks, Subtitles, and Aspect Ratio from your phone screen.
 
 ## Why Zero Lag (App & Whole TV)
 1. **Direct SoC Hardware Decoding (`webapis.avplay`)**: Video & audio bypass JavaScript completely and run on Samsung's dedicated hardware media pipeline (supports 4K UHD HDR, HEVC/H.265, H.264, MKV, MP4, TS, HLS `.m3u8`, MPEG-DASH `.mpd`, Dolby Digital/AC3 where supported by TV hardware).

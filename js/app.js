@@ -1,5 +1,5 @@
 /**
- * VLC Tizen TV - Zero-Lag Application Controller & Spatial D-Pad Navigator
+ * VLC Tizen TV - Zero-Lag Application Controller, Phone Cast Integration & Spatial D-Pad Navigator (v1.1.0)
  * Designed for 60fps UI responsiveness and 0% DOM overhead while OSD is hidden.
  */
 (function (global) {
@@ -14,7 +14,7 @@
             badge: '1080p MP4',
             meta: 'Direct progressive stream · Zero-lag seek test',
             url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-            sampleSub: '1\n00:00:01,000 --> 00:00:06,000\nVLC Tizen TV — Hardware AVPlay Active\n\n2\n00:00:06,500 --> 00:00:13,000\nPress GREEN (or S) to toggle subtitles · YELLOW for Aspect Ratio'
+            sampleSub: '1\n00:00:01,000 --> 00:00:06,000\nVLC Tizen TV — Hardware Decoder Active\n\n2\n00:00:06,500 --> 00:00:13,000\nCast any video directly from your phone via the Phone Cast tab!'
         },
         {
             title: 'Sintel (Open Movie · Cinema Framing + SRT Test)',
@@ -33,6 +33,7 @@
     ];
 
     var VIEW_TITLES = {
+        'pane-cast': 'Stream From Your Phone (Android & iPhone)',
         'pane-home': 'Quick Play & Recent Media',
         'pane-usb': 'USB Drives & External Storage',
         'pane-network': 'Open Network Stream (LAN / HTTP / HLS / RTSP)',
@@ -41,12 +42,13 @@
     };
 
     var state = {
-        activePaneId: 'pane-home',
+        activePaneId: 'pane-cast',
         isPlayingMode: false,
         osdVisible: true,
         osdTimer: null,
         toastTimer: null,
         lastUiSecond: -1,
+        lastPhoneReportSec: -1,
         currentMedia: null,
         playlistItems: [],
         activePlaylistIdx: -1,
@@ -56,6 +58,7 @@
 
     var els = {};
     var engine = null;
+    var phoneCast = null;
 
     function byId(id) {
         return document.getElementById(id);
@@ -89,7 +92,7 @@
         if (state.toastTimer) clearTimeout(state.toastTimer);
         state.toastTimer = setTimeout(function () {
             els.toast.classList.remove('show');
-        }, 2600);
+        }, 2800);
     }
 
     /* ---------------- Persistence (Recent & Resume) ---------------- */
@@ -103,7 +106,7 @@
     }
 
     function saveHistoryProgress(item, posMs, durMs) {
-        if (!item || !item.url) return;
+        if (!item || !item.url || /^blob:|^webrtc:/i.test(item.url)) return;
         try {
             var list = loadHistory();
             var filtered = [];
@@ -205,7 +208,6 @@
             }
 
             if (valid) {
-                // Weight orthogonal distance more heavily to stay in visual rows/columns
                 var score = primary + ortho * 2.35;
                 if (score < bestScore) {
                     bestScore = score;
@@ -216,7 +218,6 @@
 
         if (best) {
             setTvFocus(best);
-            // Auto-switch rail views when navigating up/down on left rail buttons? Keep explicit ENTER for zero lag!
         }
     }
 
@@ -246,6 +247,126 @@
 
         if (paneId === 'pane-home') renderRecentHistory();
         if (paneId === 'pane-usb' && state.usbPathStack.length === 0) scanUsbRoot();
+    }
+
+    /* ---------------- Phone Cast QR & Handler Setup ---------------- */
+    function renderCastQrAndCode() {
+        if (!phoneCast) return;
+        var url = phoneCast.getPairUrl();
+        els.castRoomCode.textContent = phoneCast.getFormattedCode();
+        els.castShortUrl.textContent = url;
+        if (global.QRCodeLite) {
+            try {
+                els.castQrBox.innerHTML = global.QRCodeLite.renderSvg(url, 200);
+            } catch (e) {
+                els.castQrBox.textContent = phoneCast.getFormattedCode();
+            }
+        }
+    }
+
+    function initPhoneCast() {
+        if (!global.PhoneCast) return;
+        phoneCast = new global.PhoneCast({
+            onStatus: function (info) {
+                els.castLiveBadge.textContent = info.statusText;
+                els.castRoomCode.textContent = info.formattedCode;
+                if (info.phoneName) {
+                    els.castRailStatus.textContent = 'Phone: ' + info.phoneName;
+                    els.castRailDot.style.backgroundColor = 'var(--status-ok)';
+                } else {
+                    els.castRailStatus.textContent = 'Cast Code: ' + info.formattedCode;
+                    els.castRailDot.style.backgroundColor = info.ready ? 'var(--vlc-amber)' : 'var(--text-muted)';
+                }
+            },
+            onPhonePaired: function (phoneName) {
+                showToast('Phone connected: ' + phoneName);
+            },
+            onCastUrl: function (req) {
+                state.activePlaylistIdx = -1;
+                showToast('Casting from phone: ' + (req.title || 'Stream'));
+                startMediaPlayback({
+                    title: req.title || 'Phone Cast Video',
+                    url: req.url,
+                    subtitleText: req.subtitleText || '',
+                    subtitleUrl: req.subtitleUrl || '',
+                    forceHtml5: !!req.forceHtml5,
+                    resumeMs: req.forceHtml5 ? 0 : getSavedResumeMs(req.url)
+                });
+            },
+            onCastMediaStream: function (stream, title) {
+                state.activePlaylistIdx = -1;
+                startLiveWebRtcPlayback(stream, title);
+            },
+            onBeamProgress: function (pct, fileName, totalBytes) {
+                if (pct === 0) {
+                    showToast('Receiving ' + fileName + ' over Wi-Fi...');
+                }
+                els.castLiveBadge.textContent = 'Receiving ' + fileName + ': ' + pct + '% (' + formatBytes(totalBytes) + ')';
+                if (state.isPlayingMode) {
+                    els.bufferText.textContent = 'Beaming from Phone: ' + pct + '%';
+                    els.bufferIndicator.classList.add('visible');
+                }
+            },
+            onCastM3u: function (content, label) {
+                parseAndRenderM3U(content, label || 'Phone M3U');
+                if (!state.isPlayingMode) {
+                    switchPane('pane-playlist');
+                }
+            },
+            onCastSubtitle: function (subContent, label) {
+                var count = engine.loadExternalSubtitleText(subContent, label || 'Phone SRT');
+                showToast(count > 0 ? ('Loaded ' + count + ' subtitle cues from phone') : 'Invalid SRT/VTT file');
+            },
+            onRemoteCmd: function (cmd, val) {
+                if (!state.isPlayingMode && cmd !== 'STOP') return;
+                switch (cmd) {
+                    case 'PLAY_PAUSE':
+                        engine.togglePlayPause();
+                        showOsd();
+                        break;
+                    case 'SEEK_REL':
+                        engine.seekRelative(Number(val) || 0);
+                        showOsd();
+                        break;
+                    case 'SEEK_TO':
+                        engine.seekToMs(Number(val) || 0);
+                        showOsd();
+                        break;
+                    case 'AUDIO':
+                        showToast('Audio: ' + engine.cycleAudioTrack());
+                        break;
+                    case 'SUBTITLES':
+                        showToast('Subtitles: ' + engine.cycleSubtitleTrack());
+                        break;
+                    case 'ASPECT':
+                        showToast('Aspect: ' + engine.cycleDisplayMode());
+                        break;
+                    case 'SPEED':
+                        var spd = engine.cycleSpeed();
+                        els.osdSpeed.textContent = spd;
+                        showToast('Speed: ' + spd);
+                        break;
+                    case 'STOP':
+                        if (state.isPlayingMode) stopMediaPlayback();
+                        break;
+                }
+            }
+        });
+
+        renderCastQrAndCode();
+        phoneCast.start();
+
+        byId('btn-new-cast-code').addEventListener('click', function () {
+            phoneCast.regenerateRoom();
+            renderCastQrAndCode();
+            showToast('Generated new pairing code: ' + phoneCast.getFormattedCode());
+        });
+
+        byId('btn-goto-quickplay').addEventListener('click', function () {
+            switchPane('pane-home');
+            var firstSample = els.sampleGrid.querySelector('.media-card');
+            setTvFocus(firstSample || byId('nav-home'));
+        });
     }
 
     /* ---------------- Quick Play & Recent Rendering ---------------- */
@@ -282,7 +403,7 @@
     function renderRecentHistory() {
         var list = loadHistory();
         if (!list.length) {
-            els.recentList.innerHTML = '<div class="stat-box"><span class="list-sub">No recent streams yet. Select any media stream, USB video, or M3U channel to start watching.</span></div>';
+            els.recentList.innerHTML = '<div class="stat-box"><span class="list-sub">No recent streams yet. Cast a video from your phone or select a test stream above.</span></div>';
             return;
         }
         var html = '';
@@ -404,7 +525,6 @@
                             switchPane('pane-playlist');
                         });
                     } else {
-                        // Media file — check for paired sidecar SRT/VTT
                         if (chosen.sidecarSub) {
                             global.TizenBridge.readTextFile(chosen.sidecarSub.virtualPath, function (subTxt) {
                                 startMediaPlayback({
@@ -476,7 +596,6 @@
             return;
         }
 
-        // Cap rendered DOM rows to 250 for zero UI scroll lag on TV CPUs
         var maxRender = Math.min(items.length, 250);
         var html = '';
         for (var i = 0; i < maxRender; i++) {
@@ -521,7 +640,6 @@
         if (!state.osdVisible) {
             state.osdVisible = true;
             els.playerOsd.classList.remove('osd-hidden');
-            // Sync progress UI immediately on wake
             updateProgressDom(engine.currentTimeMs, engine.durationMs);
         }
         if (state.osdTimer) clearTimeout(state.osdTimer);
@@ -541,9 +659,25 @@
         }
     }
 
+    function reportStateToPhoneThrottled(curMs, durMs) {
+        if (!phoneCast) return;
+        var sec = Math.floor((curMs || 0) / 1000);
+        if (sec === state.lastPhoneReportSec) return;
+        state.lastPhoneReportSec = sec;
+        phoneCast.reportPlaybackState({
+            state: engine.state,
+            title: state.currentMedia ? state.currentMedia.title : '',
+            currentTimeMs: curMs,
+            durationMs: durMs,
+            speed: els.osdSpeed.textContent
+        });
+    }
+
     function updateProgressDom(curMs, durMs) {
+        reportStateToPhoneThrottled(curMs, durMs);
+
         // CRITICAL ZERO-LAG OPTIMIZATION:
-        // Do ZERO DOM writes while OSD is hidden during movie playback!
+        // Zero DOM writes while OSD is hidden during movie playback!
         if (!state.osdVisible) return;
 
         var curSec = Math.floor((curMs || 0) / 1000);
@@ -556,21 +690,16 @@
         els.osdProgressFill.style.width = pct.toFixed(2) + '%';
     }
 
-    function startMediaPlayback(mediaReq) {
-        if (!mediaReq || !mediaReq.url) {
-            showToast('Please enter a valid stream URL');
-            return;
-        }
-
-        state.currentMedia = mediaReq;
+    function enterFullScreenPlayerUi(title, engineBadgeText) {
         state.isPlayingMode = true;
         state.lastUiSecond = -1;
+        state.lastPhoneReportSec = -1;
 
         document.documentElement.classList.add('playing-mode');
         document.body.classList.add('playing-mode');
 
-        els.osdTitle.textContent = mediaReq.title || mediaReq.url;
-        els.osdEngineBadge.textContent = engine.useHardware ? 'AVPlay HW SoC' : 'HTML5 Preview';
+        els.osdTitle.textContent = title;
+        els.osdEngineBadge.textContent = engineBadgeText;
         els.osdResBadge.textContent = engine.getBufferProfileInfo().label;
         els.osdPlayPause.textContent = 'Pause';
         els.osdSpeed.textContent = '1.0x';
@@ -578,20 +707,42 @@
 
         showOsd();
         setTvFocus(els.osdPlayPause);
+    }
+
+    function startLiveWebRtcPlayback(mediaStream, title) {
+        state.currentMedia = { title: title || 'Phone Live Stream', url: 'webrtc://phone' };
+        enterFullScreenPlayerUi(title || 'Phone Live Wi-Fi Stream', 'Phone Wi-Fi Direct');
+        els.osdResBadge.textContent = 'Zero-Lag LAN WebRTC';
+        engine.playMediaStream(mediaStream);
+    }
+
+    function startMediaPlayback(mediaReq) {
+        if (!mediaReq || !mediaReq.url) {
+            showToast('Please enter a valid stream URL');
+            return;
+        }
+
+        state.currentMedia = mediaReq;
+        var badge = (engine.useHardware && !mediaReq.forceHtml5 && !/^blob:/i.test(mediaReq.url))
+            ? 'AVPlay HW SoC'
+            : 'HTML5 Direct';
+        enterFullScreenPlayerUi(mediaReq.title || mediaReq.url, badge);
 
         if (mediaReq.subtitleUrl) {
             fetchTextUrl(mediaReq.subtitleUrl, function (subText) {
                 engine.openAndPlay(mediaReq.url, {
                     resumeMs: mediaReq.resumeMs || 0,
                     subtitleText: subText || '',
-                    subtitleLabel: 'External URL Sub'
+                    subtitleLabel: 'External URL Sub',
+                    forceHtml5: !!mediaReq.forceHtml5
                 });
             });
         } else {
             engine.openAndPlay(mediaReq.url, {
                 resumeMs: mediaReq.resumeMs || 0,
                 subtitleText: mediaReq.subtitleText || '',
-                subtitleLabel: mediaReq.subtitleLabel || 'External Sub'
+                subtitleLabel: mediaReq.subtitleLabel || 'External Sub',
+                forceHtml5: !!mediaReq.forceHtml5
             });
         }
     }
@@ -612,13 +763,16 @@
         els.bufferIndicator.classList.remove('visible');
         els.subtitleOverlay.textContent = '';
 
+        if (phoneCast) {
+            phoneCast.reportPlaybackState({ state: 'IDLE', title: 'Stopped', currentTimeMs: 0, durationMs: 0 });
+        }
+
         if (state.activePaneId === 'pane-home') {
             renderRecentHistory();
         }
 
-        // Restore focus cleanly to active navigation tab
         var activeTabBtn = els.railNav.querySelector('.nav-btn.active-tab');
-        setTvFocus(activeTabBtn || byId('nav-home'));
+        setTvFocus(activeTabBtn || byId('nav-cast'));
     }
 
     function fetchTextUrl(url, callback) {
@@ -649,6 +803,11 @@
             .replace(/"/g, '&quot;');
     }
 
+    function cleanShutdown() {
+        if (phoneCast) phoneCast.destroy();
+        if (engine) engine.releaseHardware();
+    }
+
     /* ---------------- Remote & Keyboard Input Router ---------------- */
     function handleKeyDown(e) {
         var activeTag = document.activeElement ? document.activeElement.tagName : '';
@@ -657,10 +816,7 @@
 
         if (!action) return;
 
-        // Allow native cursor movement inside text inputs on Left/Right
-        if (isTyping && (action === 'LEFT' || action === 'RIGHT')) {
-            return;
-        }
+        if (isTyping && (action === 'LEFT' || action === 'RIGHT')) return;
         if (isTyping && action === 'ENTER') {
             document.activeElement.blur();
             return;
@@ -681,7 +837,6 @@
     }
 
     function handlePlayerKeyAction(action) {
-        // If OSD is hidden, wake OSD on navigation/info keys, or execute instant seek/media keys
         if (!state.osdVisible && (action === 'UP' || action === 'DOWN' || action === 'ENTER' || action === 'INFO')) {
             showOsd();
             return;
@@ -712,11 +867,7 @@
                 showToast('Forward +15s');
                 break;
             case 'LEFT':
-                if (state.focusedEl === els.osdPlayPause && !state.osdVisible) {
-                    engine.seekRelative(-10000);
-                } else {
-                    moveSpatialFocus('LEFT');
-                }
+                moveSpatialFocus('LEFT');
                 break;
             case 'RIGHT':
                 moveSpatialFocus('RIGHT');
@@ -732,15 +883,11 @@
                 break;
             case 'CH_UP':
             case 'NEXT':
-                if (state.playlistItems.length > 0) {
-                    playPlaylistIndex(state.activePlaylistIdx + 1);
-                }
+                if (state.playlistItems.length > 0) playPlaylistIndex(state.activePlaylistIdx + 1);
                 break;
             case 'CH_DOWN':
             case 'PREV':
-                if (state.playlistItems.length > 0) {
-                    playPlaylistIndex(state.activePlaylistIdx - 1);
-                }
+                if (state.playlistItems.length > 0) playPlaylistIndex(state.activePlaylistIdx - 1);
                 break;
             case 'RED':
                 showToast('Audio: ' + engine.cycleAudioTrack());
@@ -758,7 +905,7 @@
                 showToast('Playback Speed: ' + spd);
                 break;
             case 'EXIT':
-                global.TizenBridge.exitApp(function () { engine.releaseHardware(); });
+                global.TizenBridge.exitApp(cleanShutdown);
                 break;
         }
     }
@@ -777,15 +924,15 @@
             case 'BACK':
                 if (state.activePaneId === 'pane-usb' && state.usbPathStack.length > 0) {
                     navigateUsbUp();
-                } else if (state.activePaneId !== 'pane-home') {
-                    switchPane('pane-home');
-                    setTvFocus(byId('nav-home'));
+                } else if (state.activePaneId !== 'pane-cast') {
+                    switchPane('pane-cast');
+                    setTvFocus(byId('nav-cast'));
                 } else {
-                    global.TizenBridge.exitApp(function () { engine.releaseHardware(); });
+                    global.TizenBridge.exitApp(cleanShutdown);
                 }
                 break;
             case 'EXIT':
-                global.TizenBridge.exitApp(function () { engine.releaseHardware(); });
+                global.TizenBridge.exitApp(cleanShutdown);
                 break;
         }
     }
@@ -798,6 +945,12 @@
             appShell: byId('app-shell'),
             railNav: byId('rail-nav'),
             stageTitle: byId('stage-title'),
+            castQrBox: byId('cast-qr-box'),
+            castRoomCode: byId('cast-room-code'),
+            castLiveBadge: byId('cast-live-badge'),
+            castShortUrl: byId('cast-short-url'),
+            castRailDot: byId('cast-rail-dot'),
+            castRailStatus: byId('cast-rail-status'),
             sampleGrid: byId('sample-streams-grid'),
             recentList: byId('recent-history-list'),
             usbBreadcrumb: byId('usb-breadcrumb'),
@@ -845,11 +998,19 @@
                 },
                 onStateChange: function (st) {
                     els.osdPlayPause.textContent = (st === 'PAUSED') ? 'Play' : 'Pause';
-                    if (st === 'PLAYING') {
-                        showOsd();
+                    if (st === 'PLAYING') showOsd();
+                    if (phoneCast) {
+                        phoneCast.reportPlaybackState({
+                            state: st,
+                            title: state.currentMedia ? state.currentMedia.title : '',
+                            currentTimeMs: engine.currentTimeMs,
+                            durationMs: engine.durationMs,
+                            speed: els.osdSpeed.textContent
+                        });
                     }
                 },
                 onMeta: function (meta) {
+                    if (meta.engine) els.osdEngineBadge.textContent = meta.engine;
                     if (meta.videoMeta && meta.videoMeta.width > 0) {
                         els.osdResBadge.textContent = meta.videoMeta.width + '×' + meta.videoMeta.height + ' · ' + meta.videoMeta.codec;
                     }
@@ -876,14 +1037,12 @@
             }
         });
 
-        // Populate Hardware Status UI
-        var engineLabel = engine.useHardware ? 'Samsung AVPlay Hardware' : 'HTML5 Browser Engine';
+        var engineLabel = engine.useHardware ? 'Decoder: AVPlay HW + Failover' : 'Decoder: HTML5 Video';
         els.railEngineName.textContent = engineLabel;
-        els.statDecoder.textContent = engineLabel;
+        els.statDecoder.textContent = engine.useHardware ? 'Samsung AVPlay SoC (+HTML5/WebRTC)' : 'HTML5 Browser Engine';
         els.statModel.textContent = global.TizenBridge.modelCode + ' (' + global.TizenBridge.firmware + ')';
         els.statUhd.textContent = global.TizenBridge.isUhdSupported ? '4K UHD Enabled (SET_MODE_4K)' : (engine.useHardware ? '1080p Native Panel' : 'Auto Viewport');
 
-        // Navigation Rail Bindings
         var navButtons = els.railNav.querySelectorAll('.nav-btn');
         for (var i = 0; i < navButtons.length; i++) {
             navButtons[i].addEventListener('click', function () {
@@ -891,16 +1050,16 @@
             });
         }
 
-        // Quick Play & History Bindings
         renderSampleStreams();
         renderRecentHistory();
+        initPhoneCast();
+
         byId('btn-clear-history').addEventListener('click', function () {
             try { global.localStorage.removeItem(HISTORY_KEY); } catch (e) {}
             renderRecentHistory();
             showToast('Playback history cleared');
         });
 
-        // USB Bindings + Hot-plug listener
         byId('btn-usb-refresh').addEventListener('click', scanUsbRoot);
         byId('btn-usb-up').addEventListener('click', navigateUsbUp);
         global.TizenBridge.watchUsbChanges(function () {
@@ -908,7 +1067,6 @@
             if (state.activePaneId === 'pane-usb') scanUsbRoot();
         });
 
-        // Network Stream Bindings
         var chips = byId('url-quick-chips').querySelectorAll('.tv-chip');
         for (var c = 0; c < chips.length; c++) {
             chips[c].addEventListener('click', function () {
@@ -931,7 +1089,6 @@
             els.inputSubUrl.value = '';
         });
 
-        // M3U Playlist Bindings
         try {
             var savedM3u = global.localStorage.getItem(SAVED_M3U_KEY);
             if (savedM3u) els.inputM3uUrl.value = savedM3u;
@@ -967,7 +1124,6 @@
             parseAndRenderM3U(demoM3u, 'Open Cinema Demo');
         });
 
-        // Performance & Hardware Bindings
         els.btnCycleBuffer.addEventListener('click', function () {
             var info = engine.cycleBufferProfile();
             els.btnCycleBuffer.textContent = 'Buffer Profile: ' + info.label;
@@ -979,10 +1135,9 @@
             showToast('Hardware decoder handles flushed');
         });
         byId('btn-exit-tv-app').addEventListener('click', function () {
-            global.TizenBridge.exitApp(function () { engine.releaseHardware(); });
+            global.TizenBridge.exitApp(cleanShutdown);
         });
 
-        // Player OSD Transport Buttons
         byId('osd-rew').addEventListener('click', function () { engine.seekRelative(-10000); showOsd(); });
         els.osdPlayPause.addEventListener('click', function () { engine.togglePlayPause(); showOsd(); });
         byId('osd-ff').addEventListener('click', function () { engine.seekRelative(10000); showOsd(); });
@@ -1012,7 +1167,7 @@
             var rect = els.osdProgressTrack.getBoundingClientRect();
             var ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
             var targetMs = Math.round(ratio * engine.durationMs);
-            engine.seekRelative(targetMs - engine.currentTimeMs);
+            engine.seekToMs(targetMs);
             showOsd();
         });
 
@@ -1022,21 +1177,15 @@
 
         document.addEventListener('keydown', handleKeyDown);
 
-        // DETERMINISTIC WHOLE-TV RESOURCE PROTECTION:
-        // Release hardware video decoder immediately when TV suspends or exits app
         document.addEventListener('visibilitychange', function () {
             if (document.hidden && state.isPlayingMode) {
                 stopMediaPlayback();
             }
         });
-        global.addEventListener('pagehide', function () {
-            if (engine) engine.releaseHardware();
-        });
-        global.addEventListener('beforeunload', function () {
-            if (engine) engine.releaseHardware();
-        });
+        global.addEventListener('pagehide', cleanShutdown);
+        global.addEventListener('beforeunload', cleanShutdown);
 
-        setTvFocus(byId('nav-home'));
+        setTvFocus(byId('nav-cast'));
     }
 
     if (document.readyState === 'loading') {
